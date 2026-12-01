@@ -1,0 +1,40 @@
+# Publishes staged to npm as staged-app whenever a GitHub Release is published.
+# The package is built here, on GitHub's runners, and signed with npm provenance,
+# so npmjs.com shows which commit and workflow it came from.
+#
+# One-time setup: create an npm "Automation" (or granular publish) token for the
+# staged-app package and add it to this repo as the secret NPM_TOKEN
+# (Settings > Secrets and variables > Actions).
+name: Publish to npm
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write # needed for npm provenance
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name || github.ref }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+      - name: Match the version to the release tag
+        if: github.event_name == 'release'
+        run: npm version "${TAG#v}" --no-git-tag-version --allow-same-version
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+      - name: Test
+        run: npm install --no-audit --no-fund && npm test
+      - name: Publish
+        run: npm publish --provenance --access public
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
