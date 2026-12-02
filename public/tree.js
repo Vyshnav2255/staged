@@ -11,27 +11,17 @@ const LANE_COLORS = ['var(--lane-0)', 'var(--t-feature)', 'var(--t-ui)', 'var(--
 const st = { repo: null, data: null, branches: null, all: true, limit: 300, open: null, hover: null, error: '' };
 let host = null, ctx = null;
 
-// Shown on Tree, and only when there is something to look at: another branch, a stash, or bot branches.
-function branchCard(s, hostName) {
-  if (!s) return '';
-  const local = s.branches.filter((b) => !b.remote).sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
-  const bots = s.branches.filter((b) => b.remote && b.bot).length;
-  const stale = (b) => !b.current && Date.now() - Date.parse(b.date) > 30 * 864e5;
-  if (local.length <= 1 && !s.stashes.length && !bots) return '';
+// Shown on Tree only when the repo has stashes. Branches live in the header menu.
+function stashCard(s) {
+  if (!s?.stashes?.length) return '';
   return `<section class="h-card t-branches">
-    <div class="h-head"><h2>Branches and stashes</h2><span class="mono muted">${local.length} local${bots ? ` · ${bots} bot branches on ${esc(hostName || 'your remote')} hidden` : ''}</span></div>
-    <div class="br-list">${local.map((b) => `<div class="br-row">
-        <span class="br-name">${icon('GitBranch', 14)}${esc(b.name)}${b.current ? '<span class="chip">current</span>' : ''}${b.merged && !b.current ? '<span class="chip">merged</span>' : ''}${stale(b) ? '<span class="chip is-bad">stale</span>' : ''}</span>
-        <span class="muted t-ellipsis" title="${esc(b.subject)}">${esc(b.subject)}</span>
-        <span class="mono muted" title="${dLong.format(new Date(b.date))}">${ago(Date.parse(b.date))}</span>
-        <span>${!b.current && (b.merged || stale(b)) ? `<button class="text-btn" data-copycmd="git branch ${b.merged ? '-d' : '-D'} ${esc(b.name)}" title="Copy the command to delete it">${icon('Copy01', 13)}Delete command</button>` : ''}</span>
-      </div>`).join('')}</div>
-    ${s.stashes.length ? `<h3 class="h-sub">Stashes</h3><div class="br-list">${s.stashes.map((x) => `<div class="br-row">
-        <span class="br-name">${icon('Archive02', 14)}${esc(x.ref)}</span>
+    <div class="h-head"><h2>Stashes</h2><span class="mono muted">${s.stashes.length}</span></div>
+    <div class="st-list">${s.stashes.map((x) => `<div class="st-row">
+        <span class="st-name">${icon('Archive02', 14)}${esc(x.ref)}</span>
         <span class="muted t-ellipsis">${esc(x.msg)}</span>
         <span class="mono muted">${ago(Date.parse(x.date))}</span>
         <span><button class="text-btn" data-copycmd="git stash show -p ${esc(x.ref)}">${icon('Copy01', 13)}Show command</button></span>
-      </div>`).join('')}</div>` : ''}
+      </div>`).join('')}</div>
   </section>`;
 }
 
@@ -177,11 +167,14 @@ function draw(animate) {
   commits.forEach((c, i) => { if (i && dayKey(c) !== dayKey(commits[i - 1])) seps += `<line x1="0" x2="${gw}" y1="${i * ROW}" y2="${i * ROW}"/>`; });
   // With only one author, the author column says nothing, so it goes.
   const oneAuthor = new Set(commits.map((c) => c.author)).size <= 1;
+  // Search lights up the matching rows and dims the rest; the graph keeps every commit so the lines stay true.
+  const hits = new Set();
+  if (q) commits.forEach((c, i) => { if (c.subject.toLowerCase().includes(q) || c.sha.startsWith(q) || c.author.toLowerCase().includes(q) || c.refs.some((r) => r.toLowerCase().includes(q))) hits.add(i); });
   const list = commits.map((c, i) => {
     const newDay = i === 0 || dayKey(c) !== dayKey(commits[i - 1]);
-    const hit = q && (c.subject.toLowerCase().includes(q) || c.sha.startsWith(q) || c.author.toLowerCase().includes(q));
-    return `<div class="t-row ${newDay && i ? 'day-start' : ''} ${hit ? 'is-hit' : ''} ${st.open === c.sha ? 'is-open' : ''} ${c.sha === head ? 'is-headrow' : ''}" data-row="${i}" data-sha="${c.sha}" style="--d:${motion ? Math.min(i * 8, 320) + 40 : 0}ms">
-      <span class="t-subj">${refPills(c.refs, c.sha === head)}<span class="t-text">${esc(c.subject)}</span></span>
+    const hit = hits.has(i);
+    return `<div class="t-row ${newDay && i ? 'day-start' : ''} ${hit ? 'is-hit' : q ? 'is-dim' : ''} ${st.open === c.sha ? 'is-open' : ''} ${c.sha === head ? 'is-headrow' : ''}" data-row="${i}" data-sha="${c.sha}" style="--d:${motion ? Math.min(i * 8, 320) + 40 : 0}ms">
+      <span class="t-subj">${refPills(c.refs, c.sha === head)}<span class="t-text">${hit ? markQ(c.subject, q) : esc(c.subject)}</span></span>
       ${oneAuthor ? '' : `<span class="t-author">${esc(c.author)}</span>`}
       <span class="t-when mono ${newDay ? 'is-day' : ''}" title="${dLong.format(new Date(c.date))}">${newDay ? dayLabel(c.date) : ''}</span>
       <span class="t-sha mono">${c.sha.slice(0, 7)}</span>
@@ -192,13 +185,14 @@ function draw(animate) {
   const tagN = commits.filter((c) => c.refs.some((r) => r.startsWith('tag: '))).length;
   const branchN = new Set(commits.flatMap((c) => c.refs.filter((r) => !r.startsWith('tag: ')).map((r) => r.replace(/^HEAD -> /, '')))).size;
 
-  host.innerHTML = `${branchCard(st.branches, ctx.host?.name)}
+  host.innerHTML = `${stashCard(st.branches)}
     <div class="t-bar">
       <div class="seg" role="radiogroup" aria-label="Branches">
         <button data-scope="all" aria-selected="${st.all}">All branches</button>
         <button data-scope="head" aria-selected="${!st.all}">This branch</button>
       </div>
-      <span class="mono muted">${[`${total} commits`, branchN > 1 && `${branchN} branches`, merges && `${merges} merges`, tagN && `${tagN} tags`].filter(Boolean).join(' · ')}</span>
+      ${q ? `<span class="t-qbar mono">${hits.size ? `${hits.size} of ${total} commits match<button class="icon-btn sm" data-qjump="-1" title="Previous match" aria-label="Previous match">${icon('ArrowUp01', 14)}</button><button class="icon-btn sm" data-qjump="1" title="Next match" aria-label="Next match">${icon('ArrowDown01', 14)}</button>` : `No commits match “${esc(ctx.q.trim())}”${commits.length >= st.limit ? ` in the last ${total}` : ''}`}</span>` : ''}
+      <span class="mono muted" ${q ? 'hidden' : ''}>${[`${total} commits`, branchN > 1 && `${branchN} branches`, merges && `${merges} merges`, tagN && `${tagN} tags`].filter(Boolean).join(' · ')}</span>
     </div>
     <div class="t-wrap${oneAuthor ? ' is-solo' : ''}" style="--gw:${gw}px">
       <svg class="t-graph" width="${gw}" height="${H}" viewBox="0 0 ${gw} ${H}" aria-hidden="true">
@@ -208,6 +202,9 @@ function draw(animate) {
     </div>
     ${commits.length >= st.limit ? `<div class="more"><button class="text-btn bordered" data-more>Show ${Math.min(500, 2000 - st.limit)} older commits</button></div>` : ''}`;
 
+  // A new search scrolls to its first match.
+  if (q && q !== st.qSeen && hits.size) { st.qAt = -1; jump(1); }
+  st.qSeen = q;
   // set real lengths so the lines draw in
   if (motion) for (const p of host.querySelectorAll('path.edge')) { const len = p.getTotalLength(); p.style.setProperty('--len', len); }
 }
@@ -227,7 +224,7 @@ function detailHtml(c, d) {
       ${ctx.remote ? `<a class="text-btn bordered" href="${esc(ctx.commitUrl(c.sha))}" target="_blank" rel="noopener">${icon(ctx.host.icon, 14)}Open on ${esc(ctx.host.name)}</a>` : ''}
       ${c.parents.length > 1 ? `<span class="mono muted">merge of ${c.parents.length} lines</span>` : ''}
     </div>
-    <div class="t-files-head mono muted">${d ? `${files.length} file${files.length === 1 ? '' : 's'} · <span class="a">+${compact(add)}</span> <span class="d">−${compact(del)}</span>` : 'Reading commit…'}</div>
+    <div class="t-files-head mono muted">${d ? `${files.length} file${files.length === 1 ? '' : 's'} · <span class="a">+${compact(add)}</span> <span class="d">−${compact(del)}</span>` : '<i class="sk" style="display:inline-block;width:140px;vertical-align:middle"></i>'}</div>
     <div class="t-files">${files.slice(0, 120).map((f) => `<div class="t-file"><span class="cm-path"><span class="dir">${esc(f.path.includes('/') ? f.path.slice(0, f.path.lastIndexOf('/') + 1) : '')}</span>${esc(f.path.split('/').pop())}</span><span class="lines mono"><span class="a">+${compact(f.add)}</span> <span class="d">−${compact(f.del)}</span></span></div>`).join('')}${files.length > 120 ? `<div class="muted mono">+${files.length - 120} more files</div>` : ''}</div>
   </div>`;
 }
@@ -265,7 +262,21 @@ function onOver(e) {
   hoverT = setTimeout(() => setHover(r ? +r.dataset.row : null), r ? 60 : 120);
 }
 
+function markQ(text, q) {
+  const t = esc(text);
+  if (q.length < 2) return t;
+  return t.replace(new RegExp(`(${esc(q).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`, 'gi'), '<mark class="q-hit">$1</mark>');
+}
+function jump(dir) {
+  const rows = [...host.querySelectorAll('.t-row.is-hit')];
+  if (!rows.length) return;
+  st.qAt = ((st.qAt ?? -1) + dir + rows.length) % rows.length;
+  const r = rows[st.qAt];
+  r.scrollIntoView({ block: 'center', behavior: reducedMotion() ? 'auto' : 'smooth' });
+  for (const x of rows) x.classList.toggle('is-current', x === r);
+}
 async function onClick(e) {
+  { const j = e.target.closest('[data-qjump]'); if (j) return jump(Number(j.dataset.qjump)); }
   const cc = e.target.closest('[data-copycmd]'); if (cc) return copy(cc.dataset.copycmd, 'Command copied');
   let b;
   if ((b = e.target.closest('[data-scope]'))) { st.all = b.dataset.scope === 'all'; st.open = null; return load(); }

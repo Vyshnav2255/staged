@@ -481,10 +481,10 @@ html { overscroll-behavior: none; }
 .img-meta { font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .img-issues { display: flex; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
 .h-ok { display: flex; align-items: center; gap: 6px; margin: 0; }
- .br-list { border-top: var(--dash); }
-.br-row { display: grid; grid-template-columns: minmax(160px, 260px) minmax(0, 1fr) 80px auto; gap: 14px; align-items: center; padding: 8px 0; border-bottom: var(--dash); font-size: 13px; }
-.br-name { display: inline-flex; align-items: center; gap: 6px; font-weight: 500; min-width: 0; flex-wrap: wrap; }
-.br-name .ic { color: var(--muted); }
+ .st-list { border-top: var(--dash); }
+.st-row { display: grid; grid-template-columns: minmax(160px, 260px) minmax(0, 1fr) 80px auto; gap: 14px; align-items: center; padding: 8px 0; border-bottom: var(--dash); font-size: 13px; }
+.st-name { display: inline-flex; align-items: center; gap: 6px; font-weight: 500; min-width: 0; flex-wrap: wrap; }
+.st-name .ic { color: var(--muted); }
 
 /* ---------- today & recap ---------- */
 
