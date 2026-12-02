@@ -718,15 +718,15 @@ function paintPanel(animate = false) {
     const tf = out.reduce((s, c) => s + (c.files || 0), 0), ta = out.reduce((s, c) => s + (c.add || 0), 0), td = out.reduce((s, c) => s + (c.del || 0), 0);
     list = out.map((c, i) => `<li class="cmp-item is-out ${c.sha === P.fresh ? 'is-fresh' : ''}" data-k="${c.sha}">
         <i class="cmp-dot" aria-hidden="true"></i>
-        <span class="cmp-main"><span class="cmp-subj" title="${esc(c.subject)}">${esc(c.subject)}</span><span class="mono muted">${c.sha.slice(0, 7)}${c.files ? ` · ${c.files} file${c.files === 1 ? '' : 's'}` : ''} · ${ago(c.at)}</span></span>
-        ${c.safe === false ? `<span class="sp-pill is-risk">${icon('Alert02', 12)}Not safe</span>` : ''}
-        ${c.risks ? `<span class="sp-why">${esc(c.risks[0].why[0].toUpperCase() + c.risks[0].why.slice(1))}.${c.risks.length > 1 ? ` And ${c.risks.length - 1} more.` : ''}</span>` : ''}
+        <span class="cmp-main"><span class="cmp-subj" title="${esc(c.subject)}">${emojify(esc(c.subject))}</span><span class="mono muted">${c.sha.slice(0, 7)}${c.files ? ` · ${c.files} file${c.files === 1 ? '' : 's'}` : ''} · ${ago(c.at)}</span></span>
+        ${c.safe === false ? `<span class="sp-pill is-risk" title="${esc(c.risks.filter((x) => !x.soft).map((x) => x.why).join('\n'))}">${icon('Link01', 12)}Needs a commit</span>` : ''}
+        ${c.risks ? `<span class="sp-why${c.safe ? ' is-note' : ''}">${c.safe ? 'Heads up: ' : ''}${esc(c.safe ? c.risks[0].why : c.risks[0].why[0].toUpperCase() + c.risks[0].why.slice(1))}.${c.risks.length > 1 ? ` And ${c.risks.length - 1} more.` : ''}</span>` : ''}
         ${i === 0 && c.undo && pd.canUndo && onCommitView() && !demo ? `<button class="text-btn sm" data-cmp-undo ${cs.busy ? 'disabled' : ''} title="Put this commit's changes back">Undo</button>` : ''}
       </li>`).join('');
     // Pushing is a big moment, so it's a hold, not a click: the bar charges, each commit lights up
     // from the oldest, and letting go early drains it back.
     const risky = out.filter((c) => c.safe === false).length;
-    const verdict = risky ? `<p class="sp-sum">${icon('Alert02', 13)}${out.length - risky} of ${out.length} safe to push. Commit what ${risky === 1 ? 'it needs' : 'they need'} first.</p>` : '';
+    const verdict = risky ? `<p class="sp-sum">${icon('Link01', 13)}${risky === 1 ? 'One commit needs' : `${risky} commits need`} something you haven’t committed yet.</p>` : '';
     const total = verdict + `<div class="cmp-total"><span>Total</span><span class="mono">${tf} file${tf === 1 ? '' : 's'} · <b class="a">+${ta}</b> <b class="d">−${td}</b></span></div>`;
     if (remote) foot = total + (P.pushing
       ? `<button class="btn-primary cmp-push is-pushing is-approved" disabled>${icon('ArrowUp02', 15)}<span class="cmp-lbl">Pushing…</span></button>`

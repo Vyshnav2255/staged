@@ -2060,9 +2060,11 @@ svg.mix, svg.group-mix { border-radius: 2px; overflow: hidden; }
 .sp-pill.is-risk { --risk: #b45309; color: var(--risk); background: color-mix(in srgb, #f59e0b 16%, transparent); cursor: help; }
 .cmp-item.is-out .sp-pill { margin-top: 1px; }
 .sp-why { grid-column: 2 / -1; margin-top: 2px; font: 400 11.5px/1.35 Akt, ui-sans-serif, system-ui, sans-serif; color: #b45309; }
+.sp-why.is-note { color: var(--muted); }
 .sp-sum { display: flex; align-items: center; gap: 6px; margin: 0 0 10px; font: 500 12px/1.3 Akt, ui-sans-serif, system-ui, sans-serif; color: #b45309; }
 :root[data-theme="dark"] :is(.sp-pill.is-risk, .sp-why, .sp-sum) { color: #fbbf24; }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) :is(.sp-pill.is-risk, .sp-why, .sp-sum) { color: #fbbf24; } }
+:root[data-theme="dark"] .sp-why.is-note { color: var(--muted); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) :is(.sp-pill.is-risk, .sp-why, .sp-sum) { color: #fbbf24; } :root:not([data-theme="light"]) .sp-why.is-note { color: var(--muted); } }
 
 /* Overview tiles are back (user asked 2026-11-25): Commits, Lines changed, Features shipped, Repo weight. */
 .stat-delta.heavier { color: var(--del); }
