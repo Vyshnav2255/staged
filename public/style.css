@@ -1214,20 +1214,6 @@ button:focus-visible, select:focus-visible, a:focus-visible { outline: 2px solid
 .cmp-foot .cmp-push.is-approved, .cmp-foot .cmp-push.is-approved:hover, .cmp-foot .cmp-push.is-approved:disabled { background: var(--logo-2); color: #0c0a09; opacity: 1; }
 .cmp-push.is-approved .cmp-charge { display: none; }
 .cmp-lbl { display: inline-flex; align-items: center; gap: 6px; }
-/* receipt */
-.rcpt hr { border: 0; border-top: 1.5px dashed #d6d3d1; margin: 12px 0; }
-.rcpt .mono { font-size: 11px; }
-.rcpt-top { display: flex; flex-direction: column; align-items: center; gap: 4px; margin-bottom: 14px; }
-.rcpt-top .mono { text-transform: uppercase; letter-spacing: .14em; color: var(--pmuted); font-size: 10px; }
-.rcpt-brand { display: flex; align-items: baseline; gap: 1.6px; font-weight: 600; font-size: 18px; letter-spacing: -.035em; line-height: 1; }
-.rcpt-mark { flex: none; position: relative; top: 5.65px; margin-left: -2.9px; }
-.rcpt-row { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
-.rcpt-row.mono { color: var(--pmuted); }
-.rcpt-sub { color: var(--pmuted); margin-top: 1px; }
-.rcpt-ok { display: flex; align-items: center; justify-content: center; gap: 6px; text-transform: uppercase; letter-spacing: .14em; color: #059669; font-size: 11px !important; }
-.rcpt-thanks { text-align: center; margin-top: 4px; color: var(--pmuted); }
-.rcpt-bar { display: flex; justify-content: center; gap: 2px; height: 26px; margin-top: 12px; }
-.rcpt-bar i { background: var(--pink); }
 .cmp-item.is-armed .cmp-dot::before { transform: scale(1.45); background: var(--logo-2); box-shadow: 0 0 0 4px color-mix(in srgb, var(--logo-2) 30%, transparent), 0 0 12px color-mix(in srgb, var(--logo-2) 55%, transparent); }
 body.has-cmp .glance, body.has-cmp #pushBtn, body.has-cmp #meta .is-ahead { display: none; }
 @media (min-width: 1180px) { body.has-cmp .shell { padding-right: 360px; } }
@@ -1301,25 +1287,12 @@ body.has-cmp .glance, body.has-cmp #pushBtn, body.has-cmp #meta .is-ahead { disp
 .prn.is-on .prn-mark { filter: none; transition: filter .3s; }
 @keyframes prn-breathe { 50% { opacity: .4; } }
 /* the paper feeds out of the printer's dark slot: the wrap sits above the printer and is clipped at the slot's middle */
-.rcpt-row > span:last-child { flex: none; white-space: nowrap; }
-.rcpt-row > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* rubber stamp, slammed on once the page is out */
-.rcpt-stamp span { font: 600 15px/1 "Geist Mono", ui-monospace, monospace; letter-spacing: .18em; text-transform: uppercase; }
-.rcpt-stamp small { font: 500 9px/1.4 "Geist Mono", ui-monospace, monospace; letter-spacing: .14em; text-transform: uppercase; margin-top: 2px; }
-.rcpt-stamp.is-on { opacity: .85; }
-.rcpt-stamp.is-slam { animation: rcpt-slam .42s cubic-bezier(.2, .9, .3, 1.2) both; }
-@keyframes rcpt-slam { 0% { opacity: 0; transform: rotate(-4deg) scale(2.2); } 55% { opacity: .9; transform: rotate(-11deg) scale(.94); } 100% { opacity: .85; transform: rotate(-11deg) scale(1); } }
-/* save button, printed right on the receipt */
 
 /* sheet mode: no header, two quiet buttons float in the corner */
 .cmp.is-sheet .rcpt-wrap { padding-top: 56px; }
 .cmp-head .icon-btn[data-stmt] { align-self: flex-start; color: var(--muted); }
 .cmp-head .icon-btn[data-stmt]:hover { color: var(--ink); }
-.rcpt-code { display: flex; flex-direction: column; align-items: center; gap: 6px; margin-top: 12px; color: var(--pink); }
-.rcpt-code .mono { font-size: 9.5px; color: var(--pmuted); letter-spacing: .04em; }
-.rcpt-empty { margin: 6px 0; text-align: center; color: var(--pmuted); }
-.rcpt-stamp { position: absolute; display: flex; flex-direction: column; align-items: center; padding: 6px 12px 5px; border: 2px solid #059669; border-radius: 8px; color: #059669; transform: rotate(-11deg); opacity: 0; pointer-events: none; mix-blend-mode: multiply; -webkit-mask: radial-gradient(circle at 30% 40%, #000 60%, rgb(0 0 0 / .75) 61%) , linear-gradient(#000 0 0); bottom: 22px; right: 14px; }
 
 /* one control height per row: 34px for the tab bar and search, 34px for a commit's subject row */
 .seg button { border: 0; background: none; padding: 5px 11px; border-radius: 7px; cursor: pointer; color: var(--ink-2); font-size: 13px; white-space: nowrap; position: relative; transition: color .2s ease; height: 28px; padding-top: 0; padding-bottom: 0; display: inline-flex; align-items: center; }
@@ -1354,31 +1327,41 @@ body.has-cmp .glance, body.has-cmp #pushBtn, body.has-cmp #meta .is-ahead { disp
 .prn-led { border-radius: 50%; background: var(--line-strong); width: 6px; height: 6px; box-shadow: inset 0 .5px 1px rgb(0 0 0 / .25); }
 .prn.is-on .prn-led { background: var(--logo-2); animation: prn-breathe 1.2s ease-in-out infinite; box-shadow: 0 0 0 2px color-mix(in srgb, var(--logo-2) 22%, transparent), 0 0 8px var(--logo-2); }
 
-/* round 5: paper texture, fine grain plus faint fibres and a soft curl of light */
-.rcpt { --paper: #fafaf9; --pink: #1c1917; --pmuted: #78716c; position: relative; padding: 24px 16px 26px; background: var(--paper); color: var(--pink); box-shadow: 0 1px 2px rgb(0 0 0 / .08), 0 6px 18px -8px rgb(0 0 0 / .18); font-size: 12.5px; --tooth: 7px; -webkit-mask: conic-gradient(from 135deg at top, #0000, #000 1deg 89deg, #0000 90deg) top / 12px var(--tooth) repeat-x, conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) bottom / 12px var(--tooth) repeat-x, linear-gradient(#000 0 0) center / 100% calc(100% - 2 * var(--tooth) + .2px) no-repeat; mask: conic-gradient(from 135deg at top, #0000, #000 1deg 89deg, #0000 90deg) top / 12px var(--tooth) repeat-x, conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) bottom / 12px var(--tooth) repeat-x, linear-gradient(#000 0 0) center / 100% calc(100% - 2 * var(--tooth) + .2px) no-repeat; background-color: var(--paper); background-image:
-    linear-gradient(90deg, rgb(120 113 108 / .05), transparent 10%, transparent 90%, rgb(120 113 108 / .05)),
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='f'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.012 .35' numOctaves='2' seed='4'/%3E%3CfeColorMatrix values='0 0 0 0 .45 0 0 0 0 .41 0 0 0 0 .33 0 0 0 .06 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23f)'/%3E%3C/svg%3E"),
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .4 0 0 0 0 .37 0 0 0 0 .3 0 0 0 .11 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"); }
-/* the code stays centred; a slightly smaller stamp sits in the gap to its right, clear of the text */
-.rcpt:has(.rcpt-code) .rcpt-stamp span { font-size: 12px; }
-.rcpt:has(.rcpt-code) .rcpt-stamp small { font-size: 8px; }
-/* Placed from the centre, not the edge: just clear of the 96px code, so it never hangs off the paper. */
-.rcpt:has(.rcpt-code) .rcpt-stamp { bottom: 64px; padding: 4px 8px 3px; border-radius: 7px; left: calc(50% + 58px); right: auto; }
+/* ---------- the paper: a thermal printout from a shop counter, 42 fixed-width characters a line, one ink ---------- */
+.rcpt { --paper: #fafaf9; --ink: #1c1917; --fs: 11px; --lh: 15px; --tooth: 5px; position: relative; padding: 24px 0 24px; color: var(--ink); font: 400 var(--fs)/var(--lh) "Geist Mono", ui-monospace, monospace; font-variant-ligatures: none; font-feature-settings: "liga" 0, "calt" 0;
+  -webkit-mask: conic-gradient(from 135deg at top, #0000, #000 1deg 89deg, #0000 90deg) top / 10px var(--tooth) repeat-x, conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) bottom / 10px var(--tooth) repeat-x, linear-gradient(#000 0 0) center / 100% calc(100% - 2 * var(--tooth) + .2px) no-repeat;
+  mask: conic-gradient(from 135deg at top, #0000, #000 1deg 89deg, #0000 90deg) top / 10px var(--tooth) repeat-x, conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) bottom / 10px var(--tooth) repeat-x, linear-gradient(#000 0 0) center / 100% calc(100% - 2 * var(--tooth) + .2px) no-repeat;
+  /* warm white paper: shading at the edges, faint bands from the roll, fine grain */
+  background-color: var(--paper); background-image:
+    linear-gradient(90deg, rgb(120 113 108 / .09), transparent 7%, transparent 93%, rgb(120 113 108 / .09)),
+    repeating-linear-gradient(0deg, rgb(120 113 108 / .035) 0 1px, transparent 1px 4px),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .4 0 0 0 0 .37 0 0 0 0 .3 0 0 0 .13 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"); }
+/* the print fades a little toward the edges, where the head presses less; one thin line is missed by a worn head */
+.rcpt::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(90deg, transparent calc(71% - .5px), rgb(250 250 249 / .5) calc(71% - .5px) calc(71% + .5px), transparent calc(71% + .5px)) 0 62px / 100% 100% no-repeat, linear-gradient(90deg, rgb(250 250 249 / .34), transparent 16%, transparent 90%, rgb(250 250 249 / .2)); }
+.rcpt-fx { position: absolute; }
+/* the lockup is pre-printed on the roll in colour; everything under it is the thermal head */
+.rcpt-brand { display: flex; justify-content: center; align-items: baseline; gap: 1.6px; padding-bottom: 8px; font: 600 20px/1 "Akt", ui-sans-serif, system-ui, sans-serif; letter-spacing: -.035em; }
+.rcpt-mark { flex: none; position: relative; top: 6px; }
+.rcpt-ink { width: calc(var(--cols) * 1ch); margin: 0 auto; filter: url(#rcpt-thermal); opacity: .93; }
+.rcpt-ln { height: var(--lh); white-space: pre; }
+.rcpt-ln.is-gap { height: calc(var(--lh) / 2); }
+.rcpt-ln.is-b { font-weight: 650; }
+/* the total: double height, the same characters stretched the way a print head does it, white on a bar of ink */
+.rcpt-ln.is-total { margin-bottom: var(--lh); transform: scaleY(2); transform-origin: 0 0; background: var(--ink); color: var(--paper); font-weight: 650; }
+.rcpt-gfx { display: flex; justify-content: center; padding: 4px 0 6px; }
+.rcpt-gfx svg, .rcpt-qr { display: block; }
+.rcpt-side { display: flex; align-items: flex-start; gap: 2ch; min-height: 48px; padding: 4px 0 6px 4ch; }
+/* rubber stamp, slammed on once the page is out: its own green ink, beside the code and over the rule */
+.rcpt-stamp { position: absolute; right: 21px; bottom: 124px; display: flex; flex-direction: column; align-items: center; padding: 6px 12px 5px; border: 2px solid var(--logo-box); border-radius: 8px; color: var(--logo-box); transform: rotate(-11deg); opacity: 0; pointer-events: none; mix-blend-mode: multiply; -webkit-mask: radial-gradient(circle at 30% 40%, #000 60%, rgb(0 0 0 / .75) 61%), linear-gradient(#000 0 0); }
+.rcpt-stamp span { font: 600 15px/1 "Geist Mono", ui-monospace, monospace; letter-spacing: .18em; text-transform: uppercase; }
+.rcpt-stamp small { font: 500 9px/1.4 "Geist Mono", ui-monospace, monospace; letter-spacing: .14em; text-transform: uppercase; margin-top: 2px; }
+/* no code to sit beside (a statement, or a remote with no website): the stamp takes the blank strip */
+.rcpt.no-qr .rcpt-stamp { right: calc(50% - 58px); bottom: 129px; }
+.rcpt-stamp.is-on { opacity: .85; }
+.rcpt-stamp.is-slam { animation: rcpt-slam .42s cubic-bezier(.2, .9, .3, 1.2) both; }
+@keyframes rcpt-slam { 0% { opacity: 0; transform: rotate(-4deg) scale(2.2); } 55% { opacity: .9; transform: rotate(-11deg) scale(.94); } 100% { opacity: .85; transform: rotate(-11deg) scale(1); } }
 /* Never scroll sideways: the paper fits the panel and the stamp stays on it. */
 .rcpt-wrap { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; padding: 18px 26px 0; scrollbar-width: none; position: relative; z-index: 3; margin-bottom: -12.5px; padding-bottom: 0; padding-left: 26px; padding-right: 26px; overflow-x: hidden; overflow-y: auto; }
-.rcpt-meta { display: grid; gap: 3px; }
-.rcpt-meta .rcpt-row > span:first-child { flex: none; text-transform: uppercase; letter-spacing: .1em; font-size: 9.5px; }
-.rcpt-meta .rcpt-row > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--pink); }
-.rcpt-head { margin-bottom: 8px; color: var(--pmuted); text-transform: uppercase; letter-spacing: .12em; font-size: 9.5px !important; }
-.rcpt-line > span { flex: 1; }
-.rcpt-item { padding-bottom: 8px; border-bottom: 1px dotted #d6d3d1; }
-.rcpt-item:not(:has(+ .rcpt-item)) { border-bottom: 0; padding-bottom: 0; }
-/* A statement has a barcode, not a code: the stamp sits just right of it, the same way. */
-.rcpt:not(:has(.rcpt-code)) .rcpt-stamp { left: calc(50% + 46px); right: auto; bottom: 18px; padding: 4px 8px 3px; border-radius: 7px; }
-.rcpt:not(:has(.rcpt-code)) .rcpt-stamp span { font-size: 12px; }
-.rcpt:not(:has(.rcpt-code)) .rcpt-stamp small { font-size: 8px; }
-.rcpt-item + .rcpt-item { margin-top: 8px; }
-.rcpt-total { font-weight: 600; font-size: 13.5px; margin-top: 8px; padding-top: 8px; border-top: 3px double #d6d3d1; }
 /* the beep: the printer's dot flashes red three times, in time with the buzzer */
 .prn.is-beep .prn-led { animation: prn-beep .6s linear .39s both; }
 @keyframes prn-beep {

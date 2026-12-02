@@ -1,25 +1,22 @@
 // Turns a receipt or statement spec (see receipt.js) into a share-ready picture, 1080 wide, drawn
-// straight onto a canvas so it looks the same everywhere: paper torn at both ends, lying on a soft
-// backdrop, with the staged lockup, the green stamp and the QR code.
-import { MARK, qrMatrix } from './receipt.js';
+// straight onto a canvas so it looks the same everywhere: the same thermal printout as the paper in
+// the panel (the colour lockup, one grid of fixed-width characters in one ink, the green stamp),
+// torn at both ends, on a soft backdrop.
+import { MARK, COLS, qrMatrix, barcode } from './receipt.js';
 
-const W = 1080, PAPER = 640, PAD = 52, TOOTH = 14;
-const INK = '#1c1917', MUTED = '#78716c', RULE = '#d6d3d1', GREEN = '#059669';
-const mono = (s) => `500 ${s}px "Geist Mono", ui-monospace, monospace`;
+const W = 1080, PAPER = 640, TOOTH = 10;
+const INK = '#1c1917', GREEN = '#1f9a6a';
+// The grid: every character is CW wide and every line LH tall, so the columns line up as printed.
+const FS = 22, CW = FS * 0.6, LH = 30, GRID = COLS * CW;
+const mono = (w, s = FS) => `${w} ${s}px "Geist Mono", ui-monospace, monospace`;
 const sans = (w, s) => `${w} ${s}px Akt, ui-sans-serif, system-ui, sans-serif`;
 
 async function fonts() {
-  try { await Promise.all(['600 36px Akt', '400 26px Akt', '500 20px "Geist Mono"'].map((f) => document.fonts.load(f))); } catch {}
+  try { await Promise.all([mono(400), mono(650), '600 36px Akt'].map((f) => document.fonts.load(f))); } catch {}
 }
 function markImage() {
   const svg = MARK.replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" ').replace('width="22" height="22"', 'width="240" height="240"');
   return new Promise((ok) => { const img = new Image(); img.onload = () => ok(img); img.onerror = () => ok(null); img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg); });
-}
-function fit(ctx, text, max) {
-  if (ctx.measureText(text).width <= max) return text;
-  let t = text;
-  while (t.length > 1 && ctx.measureText(t + '…').width > max) t = t.slice(0, -1);
-  return t.trimEnd() + '…';
 }
 
 // A tile of soft speckle, the grain of the paper.
@@ -33,70 +30,50 @@ function grain() {
   g.putImageData(img, 0, 0);
   return t;
 }
+// The same, for the ink: specks where the head printed light. Rubbed out of the print afterwards.
+function wear() {
+  const t = document.createElement('canvas'); t.width = t.height = 256;
+  const g = t.getContext('2d'), img = g.createImageData(256, 256);
+  for (let i = 0; i < img.data.length; i += 4) { const v = Math.random(); img.data[i + 3] = 20 + v * v * 120; }
+  g.putImageData(img, 0, 0);
+  return t;
+}
 
 async function specImage(s) {
   await fonts();
   const mark = await markImage();
-  const X0 = (W - PAPER) / 2, X1 = X0 + PAPER;
+  const X0 = (W - PAPER) / 2, X1 = X0 + PAPER, GX = (W - GRID) / 2;
   const rows = [];
   const add = (h, draw) => rows.push({ h, draw });
-  const pair = (l, r, { font = mono(19), color = MUTED, h = 34 } = {}) => add(h, (c, y) => {
-    c.font = font; c.fillStyle = color;
-    const rw = c.measureText(r).width;
-    c.textAlign = 'left'; c.fillText(fit(c, l, PAPER - PAD * 2 - rw - 24), X0 + PAD, y + h * 0.7);
-    c.textAlign = 'right'; c.fillText(r, X1 - PAD, y + h * 0.7);
-  });
-  const rule = () => add(34, (c, y) => { c.strokeStyle = RULE; c.lineWidth = 2; c.setLineDash([7, 6]); c.beginPath(); c.moveTo(X0 + PAD, y + 17); c.lineTo(X1 - PAD, y + 17); c.stroke(); c.setLineDash([]); });
-  const center = (h, font, color, text, spacing = 0) => add(h, (c, y) => { c.font = font; c.fillStyle = color; c.textAlign = 'center'; c.letterSpacing = spacing + 'px'; c.fillText(text, W / 2, y + h * 0.64); c.letterSpacing = '0px'; });
-
-  add(10, () => {});
-  // lockup at the sidebar's proportions, scaled from 18px to 44px: the mark dips just below the baseline
-  add(64, (c, y) => {
-    const k = 44 / 18, size = 22 * k, base = y + 46;
-    c.font = sans(600, 44); c.letterSpacing = '-1.5px';
-    const tw = c.measureText('staged').width, x = W / 2 - (size - 1.3 * k + tw) / 2;
-    if (mark) c.drawImage(mark, x - 2.9 * k, base + 5.65 * k - size, size, size);
-    c.fillStyle = INK; c.textAlign = 'left'; c.fillText('staged', x - 2.9 * k + size + 1.6 * k, base); c.letterSpacing = '0px';
-  });
-  center(44, mono(17), MUTED, s.label.toUpperCase(), 4);
-  add(12, () => {});
-  for (const [l, r] of s.meta) pair(l, r);
-  rule();
-  if (!s.items.length) center(48, sans(400, 22), MUTED, s.empty || '');
-  if (s.head && s.items.length) pair(s.head[0].toUpperCase(), s.head[1].toUpperCase(), { font: mono(15), h: 32 });
-  for (const it of s.items) {
-    pair(it.l, it.r, { font: sans(400, 24), color: INK, h: 38 });
-    pair(it.sl, it.sr, { h: 34 });
-    add(10, () => {});
-  }
-  rule();
-  for (const [l, r, b] of s.totals) pair(l, r, b ? { font: sans(600, 27), color: INK, h: 44 } : { font: sans(400, 23), color: INK, h: 36 });
-  rule();
-  if (s.ok) center(44, mono(18), GREEN, '✓ ' + s.ok.toUpperCase(), 4);
-  center(40, sans(400, 22), MUTED, s.note);
+  // Text is placed one character a cell, so nothing drifts off the grid whatever the font measures.
+  const type = (c, str, x, y, sx = 1, sy = 1) => {
+    c.save(); c.translate(x, y); c.scale(sx, sy); c.textAlign = 'center'; c.textBaseline = 'alphabetic';
+    for (let i = 0; i < str.length; i++) if (str[i] !== ' ') c.fillText(str[i], (i + 0.5) * CW, LH * 0.7);
+    c.restore();
+  };
   let stampAt = 0;
-  if (s.qr) {
-    const { n, dark } = qrMatrix(s.qr);
-    add(230, (c, y) => {
-      stampAt = y;
-      const px = 180 / n, x0 = W / 2 - 90, y0 = y + 18;
-      c.fillStyle = INK;
-      for (let r = 0; r < n; r++) for (let q = 0; q < n; q++) if (dark(r, q)) c.fillRect(x0 + q * px, y0 + r * px, px + 0.4, px + 0.4);
-      if (s.qrLabel) { c.font = mono(16); c.fillStyle = MUTED; c.textAlign = 'center'; c.fillText(s.qrLabel, W / 2, y + 222); }
+  for (const ln of s.lines) {
+    if (ln.k === 'gap') add(LH / 2, () => {});
+    else if (ln.k === 'bars') add(88, (c, y) => { const u = 3.1, x0 = W / 2 - 77 * u; for (const [x, w] of barcode(s.seed)) c.fillRect(x0 + x * u, y + 8, w * u, 70); });
+    else if (ln.k === 'side') {
+      if (!s.qr) { add(100, (c, y) => { stampAt = y + 50; }); continue; }
+      const { n, dark } = qrMatrix(s.qr), px = 4, size = n * px;
+      add(Math.max(100, size + 20), (c, y) => {
+        stampAt = y + Math.max(100, size + 20) - 36;
+        for (let r = 0; r < n; r++) for (let q = 0; q < n; q++) if (dark(r, q)) c.fillRect(GX + 4 * CW + q * px, y + 8 + r * px, px, px);
+        c.font = mono(400);
+        s.scan.forEach((t, i) => type(c, t, GX + 4 * CW + size + 2 * CW, y + 8 + i * LH));
+      });
+    } else if (ln.k === 'total') add(LH * 2, (c, y) => {
+      // white on a bar of ink: the characters are knocked out of the bar
+      c.fillRect(GX, y, GRID, LH * 2);
+      c.save(); c.globalCompositeOperation = 'destination-out'; c.font = mono(650); type(c, ln.s, GX, y, 1, 2); c.restore();
     });
-  } else {
-    add(90, (c, y) => {
-      stampAt = y;
-      const bars = [...String(s.seed).replace(/\D/g, '').padEnd(20, '7').slice(0, 28)].map((ch) => 2 + (+ch % 4) * 1.5);
-      const total = bars.reduce((t, b) => t + b + 3, 0);
-      let x = W / 2 - total / 2;
-      c.fillStyle = INK;
-      for (const b of bars) { c.fillRect(x, y + 22, b, 52); x += b + 3; }
-    });
+    else add(LH, (c, y) => { c.font = mono(ln.b ? 650 : 400); type(c, ln.s, GX, y); });
   }
 
-  const paperH = rows.reduce((t, r) => t + r.h, 0) + 40 + 30;
-  const H = Math.max(1350, paperH + 340);
+  const HEAD = 48 + 72, paperH = rows.reduce((t, r) => t + r.h, 0) + HEAD + 48;
+  const H = Math.max(1350, paperH + 300);
   const canvas = document.createElement('canvas');
   const scale = 2;
   canvas.width = W * scale; canvas.height = H * scale;
@@ -125,33 +102,54 @@ async function specImage(s) {
   c.shadowColor = 'rgba(40,36,25,.22)'; c.shadowBlur = 48; c.shadowOffsetY = 22;
   shape(); c.fillStyle = '#fafaf9'; c.fill();
   c.shadowColor = 'transparent';
-  // paper texture: fine grain, faint fibres, a little shading at the edges
+  // thermal paper: fine grain, faint bands from the roll, a little shading at the edges
   c.save(); shape(); c.clip();
   c.fillStyle = c.createPattern(grain(), 'repeat'); c.fillRect(X0, top, PAPER, paperH);
-  let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-  c.lineWidth = 0.8; c.lineCap = 'round';
-  for (let i = 0; i < 260; i++) {
-    const x = X0 + rnd() * PAPER, y0 = top + rnd() * paperH, len = 6 + rnd() * 18, ang = (rnd() - 0.5) * 0.9;
-    c.strokeStyle = `rgba(110,100,80,${0.04 + rnd() * 0.05})`;
-    c.beginPath(); c.moveTo(x, y0); c.quadraticCurveTo(x + len * 0.5, y0 + (rnd() - 0.5) * 4, x + Math.cos(ang) * len, y0 + Math.sin(ang) * len); c.stroke();
-  }
+  c.fillStyle = 'rgba(120,113,108,.035)';
+  for (let y = top; y < top + paperH; y += 8) c.fillRect(X0, y, PAPER, 2);
   const edge = c.createLinearGradient(X0, 0, X1, 0);
-  edge.addColorStop(0, 'rgba(120,110,90,.07)'); edge.addColorStop(0.1, 'rgba(120,110,90,0)'); edge.addColorStop(0.9, 'rgba(120,110,90,0)'); edge.addColorStop(1, 'rgba(120,110,90,.07)');
+  edge.addColorStop(0, 'rgba(120,113,108,.09)'); edge.addColorStop(0.07, 'rgba(120,113,108,0)'); edge.addColorStop(0.93, 'rgba(120,113,108,0)'); edge.addColorStop(1, 'rgba(120,113,108,.09)');
   c.fillStyle = edge; c.fillRect(X0, top, PAPER, paperH);
   c.restore();
-  let y = top + 40;
-  for (const r of rows) { r.draw(c, y); y += r.h; }
-  // the green rubber stamp, a little crooked, beside the code at the bottom
+  // the lockup, pre-printed on the roll in colour, at the sidebar's proportions: the mark dips just below the baseline
+  {
+    const f = 42 / 20, size = 24 * f, base = top + 48 + 40;
+    c.font = sans(600, 42); c.letterSpacing = '-1.5px';
+    const tw = c.measureText('staged').width, x = W / 2 - (size + 1.6 * f + tw) / 2;
+    if (mark) c.drawImage(mark, x, base + 6 * f - size + 2, size, size);
+    c.fillStyle = INK; c.textAlign = 'left'; c.fillText('staged', x + size + 1.6 * f, base); c.letterSpacing = '0px';
+  }
+
+  // The print goes on its own layer, so its unevenness can be rubbed out of the ink alone: specks,
+  // lighter bands where the paper slipped, and a fade toward the edges where the head presses less.
+  const layer = document.createElement('canvas'); layer.width = canvas.width; layer.height = canvas.height;
+  const k = layer.getContext('2d');
+  k.scale(scale, scale); k.fillStyle = INK;
+  let y = top + HEAD;
+  for (const r of rows) { r.draw(k, y); y += r.h; }
+  k.globalCompositeOperation = 'destination-out';
+  k.setTransform(1, 0, 0, 1, 0, 0);
+  k.fillStyle = k.createPattern(wear(), 'repeat'); k.fillRect(0, 0, layer.width, layer.height);
+  k.setTransform(scale, 0, 0, scale, 0, 0);
+  let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  for (let by = top; by < top + paperH; by += 6 + rnd() * 26) { k.fillStyle = `rgba(0,0,0,${rnd() * 0.16})`; k.fillRect(X0, by, PAPER, 3 + rnd() * 14); }
+  const fade = k.createLinearGradient(X0, 0, X1, 0);
+  fade.addColorStop(0, 'rgba(0,0,0,.34)'); fade.addColorStop(0.16, 'rgba(0,0,0,0)'); fade.addColorStop(0.9, 'rgba(0,0,0,0)'); fade.addColorStop(1, 'rgba(0,0,0,.2)');
+  k.fillStyle = fade; k.fillRect(X0, top, PAPER, paperH);
+  // one thin line a worn head misses
+  k.fillStyle = 'rgba(0,0,0,.5)'; k.fillRect(X0 + PAPER * 0.71 - 1, top + HEAD, 2, paperH - HEAD);
+  c.globalAlpha = 0.93; c.drawImage(layer, 0, 0, W, H); c.globalAlpha = 1;
+  // the green rubber stamp, a little crooked: beside the code, or on the blank strip when there is none
   c.save();
-  c.translate(X1 - 156, stampAt + (s.qr ? 70 : 40)); c.rotate(-0.19);
-  c.globalAlpha = 0.85; c.strokeStyle = GREEN; c.fillStyle = GREEN; c.lineWidth = 4;
-  c.beginPath(); c.roundRect(-92, -40, 184, 80, 14); c.stroke();
-  c.font = mono(30); c.textAlign = 'center'; c.letterSpacing = '6px'; c.fillText(s.stamp[0].toUpperCase(), 3, 4);
-  c.font = mono(15); c.letterSpacing = '4px'; c.fillText(s.stamp[1].toUpperCase(), 2, 28);
+  c.translate(s.qr ? X1 - 150 : W / 2, stampAt); c.rotate(-0.19);
+  c.globalAlpha = 0.85; c.globalCompositeOperation = 'multiply'; c.strokeStyle = GREEN; c.fillStyle = GREEN; c.lineWidth = 4;
+  c.beginPath(); c.roundRect(-96, -41, 192, 82, 16); c.stroke();
+  c.font = mono(600, 31); c.textAlign = 'center'; c.letterSpacing = '6px'; c.fillText(s.stamp[0].toUpperCase(), 3, 4);
+  c.font = mono(500, 18); c.letterSpacing = '3px'; c.fillText(s.stamp[1].toUpperCase(), 2, 28);
   c.restore();
   c.restore();
 
-  c.font = mono(19); c.fillStyle = '#78716c'; c.textAlign = 'center'; c.letterSpacing = '2px';
+  c.font = mono(500, 19); c.fillStyle = '#78716c'; c.textAlign = 'center'; c.letterSpacing = '2px';
   c.fillText(s.kind === 'statement' ? 'shipped with staged' : 'pushed with staged', W / 2, H - 70); c.letterSpacing = '0px';
 
   return new Promise((ok) => canvas.toBlob(ok, 'image/png'));
