@@ -6,6 +6,7 @@ import path from 'node:path';
 import { factsFor, kindOf, isAsset, assetSubject, commonDir, topicOf, thingFor, nameOf, list, aboutOf, contextsOf } from './writer.mjs';
 import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
+import { groupNeeds, readSafetyContext, pushSafety } from './safety.mjs';
 import { indexHistory, cochangeFor, buildTermIndex, historyStyle, styleAcrossRepos, repoIdForPath, CONFIDENCE_TARGET } from './feature-index.mjs';
 
 const MAX_DIFF = 12000;        // chars of diff kept per file for the UI
@@ -3262,6 +3263,36 @@ function suggestGroups(input, learn = {}) {
       const copy = fs_.filter((f) => kindOf(f.path) === 'markup').map(visibleCopy).find(Boolean);
       if (copy) Object.assign(msg, { gitmoji: copy, conventional: (msg.conventional?.match(/^([a-z]+(?:\([^)]*\))?!?: )/)?.[1] || '') + toImperative(copy).replace(/^\w/, (c) => c.toLowerCase()) });
     }
+    // A bare function name still standing ("Added paint pending") at least says where it went: the
+    // one file, already there, that now defines it. "Added paint pending to release".
+    if (!shaped && msg.fromIdent && /^Added [a-z][a-z0-9 ]+$/.test(msg.gitmoji || '') && msg.gitmoji.split(' ').length <= 4) {
+      const thing = msg.gitmoji.slice(6), homes = new Set();
+      for (const f of fs_) if (f.status === 'M') for (const m of (f.diff || '').matchAll(/^\+\s*(?:export\s+)?(?:async\s+)?(?:function\*?\s+([A-Za-z_$][\w$]*)\s*\(|(?:const|let)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?\()/gm)) if (featureName(m[1] || m[2]) === thing) homes.add(f.path);
+      const place = homes.size === 1 ? nameOf([...homes][0]).toLowerCase() : '';
+      if (place && !thing.split(' ').some((w) => place.split(' ').includes(w))) { const gm = `${msg.gitmoji} to ${place}`; Object.assign(msg, { gitmoji: gm, conventional: (msg.conventional?.match(/^([a-z]+(?:\([^)]*\))?!?: )/)?.[1] || '') + 'add ' + gm.slice(6) }); }
+    }
+    // "Added release" for a release.js that was already there adds no release: the subject took the
+    // file's own name. What the file gained is the new function another file here calls ("Added
+    // paint pending to release").
+    if (!shaped && /^Added [a-z]+$/.test(msg.gitmoji || '')) {
+      const thing = msg.gitmoji.slice(6);
+      const home = fs_.find((f) => f.status === 'M' && nameOf(f.path).toLowerCase() === thing);
+      if (home && !fs_.some((f) => f.status === 'A' && nameOf(f.path).toLowerCase().includes(thing))) {
+        const made = [...(fs_.filter((f) => f.path === home.path).map((f) => f.diff || '').join('\n')).matchAll(/^\+\s*(?:export\s+)?(?:async\s+)?function\*?\s+([A-Za-z_$][\w$]*)\s*\(/gm)].map((m) => m[1]).filter((x) => !fs_.some((f) => f.path === home.path && new RegExp(`^-.*function\\*?\\s+${x.replace(/[$]/g, '\\$')}\\s*\\(`, 'm').test(f.diff || '')));
+        const called = made.filter((x) => featureName(x) && fs_.some((f) => f.path !== home.path && new RegExp(`(^|[^\\w$])${x.replace(/[$]/g, '\\$')}(?![\\w$])`).test(addedText(f))));
+        const shown = [...(fs_.filter((f) => f.path === home.path).map((f) => f.diff || '').join('\n')).matchAll(/^\+\s*export\s+(?:async\s+)?function\*?\s+([A-Za-z_$][\w$]*)\s*\(/gm)].map((m) => m[1]).filter((x) => featureName(x) && !fs_.some((f) => f.path === home.path && new RegExp(`^-.*function\\*?\\s+${x.replace(/[$]/g, '\\$')}\\s*\\(`, 'm').test(f.diff || '')));
+        const pick = called[0] || (shown.length === 1 ? shown[0] : made.length === 1 && featureName(made[0]) ? made[0] : '');
+        if (pick && !featureName(pick).split(' ').includes(thing)) { const gm = `Added ${featureName(pick)} to ${thing}`; Object.assign(msg, { gitmoji: gm, conventional: (msg.conventional?.match(/^([a-z]+(?:\([^)]*\))?!?: )/)?.[1] || '') + 'add ' + gm.slice(6) }); }
+      }
+    }
+    // "Reworked the grid" across receipt.js and receipt-image.js: when every script in the commit
+    // carries one name and the subject does not, the subject says where ("Reworked the grid in receipt").
+    if (!shaped && /^(Reworked|Updated|Refined|Simplified) (the )?[a-z]+( [a-z]+)?$/.test(msg.gitmoji || '')) {
+      const scripts = [...new Set(fs_.filter((f) => CODE_FILE.test(f.path) && !isTestPath(f.path)).map((f) => f.path))];
+      const first = (p) => path.basename(p, path.extname(p)).toLowerCase().split(/[-_.]/)[0];
+      const word = scripts.length >= 2 && scripts.every((p) => first(p) === first(scripts[0])) ? first(scripts[0]) : '';
+      if (word.length >= 5 && !WEAK_STEMS.has(word) && !msg.gitmoji.toLowerCase().includes(word)) { const gm = `${msg.gitmoji} in ${word}`; Object.assign(msg, { gitmoji: gm, conventional: msg.conventional ? `${msg.conventional} in ${word}` : msg.conventional }); }
+    }
     delete msg.fromIdent;
     // A subject that is one bare code name ("Added fill bar", "Added the list across 6 files") gives way
     // to what the group's one new file says it is, in the comment it opens with.
@@ -4338,6 +4369,22 @@ function restoreDiscard(dir, d) {
 }
 
 // ---------- routes ----------
+// Safe to push for the suggested commits, read the way each file's language and framework would
+// (safety.mjs). The word-matching pushNeeds stays as the fallback if reading the files fails.
+async function cardNeeds(git, dir, files, groups) {
+  const ctx = await readSafetyContext(git, dir, files, (p) => { try { return fs.readFileSync(path.join(dir, p), 'utf8'); } catch { return null; } });
+  return groupNeeds(ctx, groups);
+}
+function applyNeeds(out, needs, titleOf = (g) => g.gitmoji || g.title || '') {
+  for (const o of out) { o.needs = undefined; o.safe = true; }
+  for (const [key, whys] of needs) {
+    const [a, b] = key.split('>').map(Number);
+    if (!out[a] || !out[b]) continue;
+    (out[a].needs || (out[a].needs = [])).push({ id: out[b].id, title: titleOf(out[b]), why: [...whys].slice(0, 3) });
+    out[a].safe = false;
+  }
+}
+
 // Commits that are here but not on the remote yet, newest first: what the next push sends.
 // The cart's check, read from git itself: would the code you're about to push still work without
 // what isn't committed yet? A pushed commit that imports a file you haven't committed, calls a
@@ -4439,6 +4486,19 @@ async function pushCheck(git, dir, commits) {
   pushCheckCache.clear(); pushCheckCache.set(key, result);
   return result;
 }
+const pushRisksCache = new Map();
+async function pushRisks(git, dir, commits, base) {
+  if (!commits.length) return new Map();
+  const status = await git(dir, ['status', '--porcelain=v1', '-uall']).catch(() => '');
+  // a file you keep editing stays "M" in status, so its last change time goes in the key too
+  const times = status.split('\n').filter(Boolean).map((l) => { try { return fs.statSync(path.join(dir, l.slice(3).replace(/^"|"$/g, ''))).mtimeMs; } catch { return 0; } });
+  const key = dir + '\0' + commits[0].sha + '\0' + base + '\0' + status + times.join(',');
+  if (pushRisksCache.has(key)) return pushRisksCache.get(key);
+  const r = await pushSafety(git, dir, commits, (p) => { try { return fs.readFileSync(path.join(dir, p), 'utf8'); } catch { return null; } }, { base });
+  if (pushRisksCache.size > 20) pushRisksCache.clear();
+  pushRisksCache.set(key, r);
+  return r;
+}
 async function outgoingCommits(git, dir, undoSha) {
   const remotes = (await git(dir, ['remote']).catch(() => '')).trim();
   if (!remotes) return { remote: false, commits: [] };
@@ -4455,7 +4515,7 @@ async function outgoingCommits(git, dir, undoSha) {
   // where the remote was before this push, so a receipt can link to the whole range of changes
   const base = upstream ? (await git(dir, ['rev-parse', '@{u}']).catch(() => '')).trim() : '';
   // Safe to push: each commit is checked against what the push leaves behind.
-  const risks = await pushCheck(git, dir, commits).catch(() => new Map());
+  const risks = await pushRisks(git, dir, commits, base).catch(() => pushCheck(git, dir, commits)).catch(() => new Map());
   // Not safe only when the push leaves out something you have here; anything else is a heads-up.
   for (const c of commits) { const r = risks.get(c.sha); c.safe = !r || r.every((x) => x.soft); if (r) c.risks = [...r].sort((a, b) => !!a.soft - !!b.soft); }
   return { remote: true, upstream, base, commits, safe: commits.every((c) => c.safe) };
@@ -4496,6 +4556,7 @@ export function commitRoutes({ git, makeAreaFn, repoDir, listRepos, onCommitted,
       verbs: hist.verbs, tense: hist.tense, history: hist.commits,
       emojiForType: { ...hist.emojiForType, ...(learned.emojiByType || {}) },
     });
+    try { applyNeeds(groups, await cardNeeds(git, dir, files, groups)); } catch {}
     const emojiForType = { ...hist.emojiForType, ...(learned.emojiByType || {}) };
     return { files, hist, learned, groups };
   }
@@ -4566,6 +4627,11 @@ export function commitRoutes({ git, makeAreaFn, repoDir, listRepos, onCommitted,
         const body = await readJson(req);
         const groups = Array.isArray(body.groups) ? body.groups : [];
         const input = await readChanges(git, dir, makeAreaFn(dir));
+        try {
+          const out = groups.map((g) => ({ id: g.id, title: g.title || '', safe: true }));
+          applyNeeds(out, await cardNeeds(git, dir, input, groups), (g) => g.title);
+          return ok({ groups: out.map((o) => ({ id: o.id, safe: o.safe, needs: o.needs || [] })) }), true;
+        } catch {}
         const units = [], groupOf = [];
         const owner = (p, hunk) => groups.findIndex((g) => (g.files || []).includes(p) && (!g.hunks?.[p] || hunk == null || g.hunks[p].includes(hunk)));
         for (const f of input) {

@@ -142,6 +142,30 @@ function restore(repo, files) {
 
 function adoptGroups(groups) {
   cs.groups = groups.map((g) => ({ ...g, files: [...new Set(g.files)], hunks: g.hunks ? JSON.parse(JSON.stringify(g.hunks)) : undefined, edited: null }));
+  orderBySafety();
+}
+
+// Safe commits stay on top. A commit that needs others sits below everything it needs, so the
+// list reads top to bottom in the order you can push it, and each commit you add to the cart
+// unlocks the next one, which then rises into place.
+function orderBySafety() {
+  // Depth = how many commits stand between a card and being safe. Worked out the same way whatever
+  // order the cards are in, so sorting by it settles at once: commits that need each other (a loop)
+  // all get the same depth and keep their places instead of swapping back and forth.
+  const byId = new Map(cs.groups.map((g) => [g.id, g]));
+  const cap = cs.groups.length + 1;
+  const depth = new Map(cs.groups.map((g) => [g.id, g.safe === false ? 1 : 0]));
+  for (let round = 0; round < cap; round++) {
+    let moved = false;
+    for (const g of cs.groups) {
+      if (g.safe !== false) continue;
+      const d = Math.min(cap, 1 + Math.max(0, ...(g.needs || []).map((n) => (byId.has(n.id) ? depth.get(n.id) : 0))));
+      if (d !== depth.get(g.id)) { depth.set(g.id, d); moved = true; }
+    }
+    if (!moved) break;
+  }
+  const at = new Map(cs.groups.map((g, i) => [g.id, i]));
+  cs.groups.sort((a, b) => depth.get(a.id) - depth.get(b.id) || at.get(a.id) - at.get(b.id));
 }
 
 // Keep the user's arrangement when files change underneath us.
@@ -365,6 +389,38 @@ function diffView(f) {
   return `<div class="cm-diff cm-dv mono">${diffRows(f.diff.replace(/\n$/, '').split('\n'))}</div>`;
 }
 
+// Whenever the cards change (a file or chunk moved, a new card, a plan brought back), ask the
+// server again which ones can go out alone, so every card keeps an up-to-date Safe to push.
+let safeT = 0;
+const unlocked = new Set(); // cards that just became safe: their pill pops once
+function recheckSafe() {
+  if (!cs.repo || !cs.groups.length) return;
+  const sig = cs.repo + JSON.stringify(cs.groups.map((g) => [g.id, g.files, g.hunks || null]).sort((a, b) => (a[0] < b[0] ? -1 : 1)));
+  if (sig === cs.safeSig) return;
+  cs.safeSig = sig;
+  clearTimeout(safeT);
+  safeT = setTimeout(async () => {
+    try {
+      const repo = cs.repo;
+      const r = await fetch(`/api/changes/needs?repo=${encodeURIComponent(repo)}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-changes': '1' }, body: JSON.stringify({ groups: cs.groups.map((g) => ({ id: g.id, title: subjectFor(g), files: g.files, hunks: g.hunks })) }) });
+      if (!r.ok || cs.repo !== repo || cs.safeSig !== sig) return;
+      const { groups } = await r.json();
+      const byId = new Map(groups.map((x) => [x.id, x]));
+      let changed = false;
+      for (const g of cs.groups) {
+        const x = byId.get(g.id); if (!x) continue;
+        const needs = x.needs.length ? x.needs : undefined;
+        if (g.safe === x.safe && JSON.stringify(g.needs) === JSON.stringify(needs)) continue;
+        if (g.safe === false && x.safe) unlocked.add(g.id);
+        g.safe = x.safe; g.needs = needs; changed = true;
+      }
+      if (!changed) return;
+      orderBySafety();
+      draw();
+    } catch {}
+  }, 250);
+}
+
 // Safe to push: a suggestion that uses something only another suggestion brings in can't go out alone.
 function safePill(g) {
   if (g.safe == null || cs.groups.length < 2) return '';
@@ -429,6 +485,7 @@ function draw() {
     </div>` : '';
 
   paintPanel();
+  recheckSafe();
   // The Commit tab's badge: how many commits are ready, once they are sorted.
   if (!total) {
     paintHost(banner + (outgoing().length ? `<div class="empty cm-done cm-art">${ART_LOADED}<h3>Everything is in the cart</h3><p>Nothing left to commit. Hold to push when you're ready.</p></div>` : `<div class="empty cm-art">${ART_EMPTY}<h3>Your cart is empty</h3><p>${esc(ctx.repo)} is clean on ${esc(d.branch)}. Commits you make wait in the cart until you push.</p></div>`));
@@ -454,7 +511,23 @@ function draw() {
 // The banner's animations pick up from where they were if it does get redrawn.
 let painted = '', paintedNode = null;
 function paintHost(html) {
-  if (html !== painted || !paintedNode || host.firstElementChild !== paintedNode) { host.innerHTML = html; painted = html; paintedNode = host.firstElementChild; }
+  if (html !== painted || !paintedNode || host.firstElementChild !== paintedNode) {
+    // When cards swap order (one just became safe and rose), they glide there (FLIP) instead of jumping.
+    const was = new Map([...host.querySelectorAll('.cm-card[data-group]')].map((el) => [el.dataset.group, el.getBoundingClientRect().top]));
+    host.innerHTML = html; painted = html; paintedNode = host.firstElementChild;
+    const now = [...host.querySelectorAll('.cm-card[data-group]')];
+    const moved = now.map((el) => el.dataset.group).filter((id) => was.has(id)).join() !== [...was.keys()].filter((id) => now.some((el) => el.dataset.group === id)).join();
+    if (moved && !calm()) for (const el of now) {
+      const top = was.get(el.dataset.group);
+      const dy = top == null ? 0 : top - el.getBoundingClientRect().top;
+      if (Math.abs(dy) > 1) el.animate([{ transform: `translateY(${dy}px)` }, { transform: 'none' }], { duration: MS.smooth, easing: M_EASE.smooth });
+    }
+  }
+  for (const id of unlocked) {
+    const pill = host.querySelector(`.cm-card[data-group="${CSS.escape(id)}"] .sp-pill.is-safe`);
+    if (pill && !calm()) pill.animate([{ transform: 'scale(.6)', opacity: 0 }, { transform: 'scale(1.12)', opacity: 1, offset: .6 }, { transform: 'none' }], { duration: MS.soft, easing: M_EASE.smooth });
+  }
+  unlocked.clear();
   const b = host.querySelector('.cm-banner');
   if (b && cs.banner?.t) b.style.setProperty('--fx-t', `${-(Date.now() - cs.banner.t)}ms`);
 }
