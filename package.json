@@ -1,9 +1,16 @@
 {
-  "name": "staged",
+  "name": "staged-app",
   "version": "1.2.0",
-  "private": true,
   "description": "A fun, friendly app for git that takes the place of the terminal: it sorts your changes into commits, names them, and runs your dev servers. Local, no AI needed.",
   "license": "SEE LICENSE IN LICENSE",
+  "homepage": "https://github.com/Vyshnav2255/staged#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Vyshnav2255/staged.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Vyshnav2255/staged/issues"
+  },
   "type": "module",
   "scripts": {
     "start": "node server.mjs",
@@ -35,7 +42,8 @@
     "run.mjs",
     "shrink.mjs",
     "public/",
-    "README.md"
+    "README.md",
+    "LICENSE"
   ],
   "keywords": [
     "git",
@@ -43,6 +51,12 @@
     "gitmoji",
     "conventional-commits",
     "changelog",
-    "dashboard"
-  ]
+    "dashboard",
+    "git-gui",
+    "terminal"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  }
 }
