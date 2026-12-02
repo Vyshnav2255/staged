@@ -262,7 +262,7 @@ function signalsOf(f) {
 const NAME_TOKEN = /--[a-z][\w-]+|[A-Za-z_$][\w$]*(?:-[A-Za-z0-9_]+)*/g;
 // Names the language or its ecosystem owns: two changes that both say RegExp, or both list
 // pnpm-lock.yaml, share nothing of their own.
-const LANG_GLOBAL = /^(RegExp|WeakMap|WeakSet|WeakRef|ArrayBuffer|SharedArrayBuffer|DataView|BigInt|(Ui|I)nt(8|16|32)(Clamped)?Array|Float(32|64)Array|TypeError|RangeError|SyntaxError|ReferenceError|AggregateError|isFinite|isInteger|isSafeInteger|MAX_SAFE_INTEGER|MIN_SAFE_INTEGER|globalThis|setImmediate|queueMicrotask|allSettled|getOwnPropertyNames|defineProperty|toString|valueOf|charCodeAt|codePointAt|fromCharCode|toSorted|toReversed|trimStart|trimEnd|NodeList|HTMLElement|CustomEvent|EventTarget|AbortSignal|FormData|ReadableStream|WebSocket|pnpm-lock|pnpm-workspace|npm-shrinkwrap|yarn\.lock|bun\.lockb?|Cargo\.lock|Gemfile\.lock|composer\.lock|poetry\.lock|go\.sum|go\.mod)$/;
+const LANG_GLOBAL = /^(fe[A-Z][A-Za-z]+|SourceGraphic|SourceAlpha|fractalNoise|userSpaceOnUse|objectBoundingBox|crispEdges|currentColor|shape-rendering|linearGradient|radialGradient|clipPath|foreignObject|textPath|animateTransform|animateMotion|viewBox|preserveAspectRatio|patternUnits|patternTransform|gradientUnits|gradientTransform|baseFrequency|numOctaves|stdDeviation|getContext|createImageData|putImageData|drawImage|RegExp|WeakMap|WeakSet|WeakRef|ArrayBuffer|SharedArrayBuffer|DataView|BigInt|(Ui|I)nt(8|16|32)(Clamped)?Array|Float(32|64)Array|TypeError|RangeError|SyntaxError|ReferenceError|AggregateError|isFinite|isInteger|isSafeInteger|MAX_SAFE_INTEGER|MIN_SAFE_INTEGER|globalThis|setImmediate|queueMicrotask|allSettled|getOwnPropertyNames|defineProperty|toString|valueOf|charCodeAt|codePointAt|fromCharCode|toSorted|toReversed|trimStart|trimEnd|NodeList|HTMLElement|CustomEvent|EventTarget|AbortSignal|FormData|ReadableStream|WebSocket|pnpm-lock|pnpm-workspace|npm-shrinkwrap|yarn\.lock|bun\.lockb?|Cargo\.lock|Gemfile\.lock|composer\.lock|poetry\.lock|go\.sum|go\.mod)$/;
 function specificName(raw) {
   if (raw.length < 5 || BUILTIN.test(raw) || LANG_GLOBAL.test(raw) || DOM_API.test(raw) || /^[A-Za-z0-9]{1,2}(?:-[A-Za-z0-9]{1,2})+$/.test(raw)) return false;
   const low = raw.toLowerCase();
@@ -441,7 +441,32 @@ function defineUseLinks(files, kinds, coll, isNew, union, hint = () => {}) {
   // a chunk declares. Only a name spelled as code (camelCase, kebab-case, snake_case) counts there.
   const codeLike = (x) => /[a-z0-9][A-Z]|[A-Za-z0-9][-_][A-Za-z0-9]/.test(x.replace(/^--/, ''));
   const users = new Map();
-  for (const [x, ds] of definers) users.set(x, plus.map((p, i) => (p.has(x) && !ds.includes(i) && (kinds[i] !== 'doc' || codeLike(x)) ? i : -1)).filter((i) => i >= 0));
+  // Between two modules a new name only travels through an import: commit.mjs calling its own nameOf
+  // does not use the nameOf a new page keeps to itself. A module (a file that shows import or export
+  // lines, or is .mjs or TypeScript) uses another script's new name only when one of its own added
+  // lines imports it, or reaches it as a property (lib.name).
+  const SCRIPT = /\.(?:[cm]?[jt]sx?)$/i;
+  const moduleSeen = new Map(), importedIn = new Map();
+  for (const f of files) {
+    if (!SCRIPT.test(f.path) || f.binary) continue;
+    const text = f.diff || '';
+    if (/\.(mjs|mts|tsx?)$/i.test(f.path) || /^[-+ ]\s*(import\s[^(]|export\s)/m.test(text) || (f.content && /^\s*(import\s[^(]|export\s)/m.test(f.content))) moduleSeen.set(f.path, true);
+    const names = importedIn.get(f.path) || importedIn.set(f.path, new Set()).get(f.path);
+    for (const l of text.split('\n')) if (l[0] === '+' && /\b(import|require)\b/.test(l)) for (const m of l.matchAll(/[A-Za-z_$][\w$]*/g)) names.add(m[0]);
+  }
+  const reaches = (x, u, ds) => {
+    if (!/^[A-Za-z_$][\w$]*$/.test(x) || !SCRIPT.test(files[u].path) || !moduleSeen.get(files[u].path)) return true;
+    if (!ds.every((d) => SCRIPT.test(files[d].path) && files[d].path !== files[u].path)) return true;
+    if (importedIn.get(files[u].path)?.has(x)) return true;
+    // Only a bare call is ruled out (nameOf(…)): a field read off a response, a key in an options
+    // object, a method handed over in a context all cross between files without an import.
+    const e = x.replace(/[$]/g, '\\$'), text = addedText(files[u]);
+    const bare = new RegExp(`(^|[^.\\w$'"\`-])${e}\\s*\\(`, 'm').test(text), other = new RegExp(`(^|[^\\w$])${e}(?![\\w$]|\\s*\\()|\\.${e}(?![\\w$])`, 'm').test(text);
+    if (!bare || other) return true;
+    // …and only when the name is not exported where it is made.
+    return ds.some((d) => new RegExp(`export\\s[^\\n]*(^|[^\\w$])${e}(?![\\w$])`, 'm').test((files[d].content || '') + '\n' + (files[d].diff || '')));
+  };
+  for (const [x, ds] of definers) users.set(x, plus.map((p, i) => (p.has(x) && !ds.includes(i) && (kinds[i] !== 'doc' || codeLike(x)) && reaches(x, i, ds) ? i : -1)).filter((i) => i >= 0));
   const totalUsers = new Array(n).fill(0);
   for (const [x, ds] of definers) for (const d of ds) totalUsers[d] += users.get(x).length;
   // A big chunk that brings in names for several features at once (a long block of new styles at the
@@ -480,8 +505,12 @@ function defineUseLinks(files, kinds, coll, isNew, union, hint = () => {}) {
   // templates, data and attributes have no declarations. Short chunks need one such name, long ones two.
   {
     const freshIn = new Map();
+    // A glyph asked for by name (icon('ArrowDown01', 12)) comes from the icon set every screen draws
+    // from: two menus showing the same arrow share nothing but the set.
+    const glyphs = new Set();
+    for (const f of files) if (!f.binary) for (const m of (f.diff || '').matchAll(/\b[A-Za-z_$]*[iI]con[A-Za-z_$]*\(\s*['"`]([\w-]+)['"`]/g)) glyphs.add(m[1]);
     for (let i = 0; i < n; i++) if (size[i]) for (const x of plus[i]) {
-      if (!specificName(x) || !codeLike(x) || kept.has(x) || PSEUDO.test(x) || definers.has(x) || (isCss(i) && !styleNames[i].has(x))) continue;
+      if (!specificName(x) || !codeLike(x) || kept.has(x) || PSEUDO.test(x) || definers.has(x) || glyphs.has(x) || (isCss(i) && !styleNames[i].has(x))) continue;
       (freshIn.get(x) || freshIn.set(x, []).get(x)).push(i);
     }
     const pairs = new Map();
@@ -592,6 +621,29 @@ function defineUseLinks(files, kinds, coll, isNew, union, hint = () => {}) {
     for (let j = 0; j < n; j++) if (j !== i && files[j].path !== files[i].path && plus[j].has(fn) && !minus[j].has(fn) && !(inFn.get(files[i].path + '\0' + fn) >= 3 && hadIt(j, fn)) && (files[j].diff || '').split('\n').some((l) => l[0] === '+' && direct.test(l.slice(1)))) callers.push(j);
     if (callers.length && callers.length <= 2) for (const j of callers) union(i, j, `changes ${fn}`);
   }
+  // A function whose parameters change, and the call rewritten to match: pickFolder(repo) becoming
+  // pickFolder(kind) in one chunk, pickFolder(body.kind === 'repo') becoming pickFolder(body.kind) in
+  // the one other chunk that calls it. The new parameter and the call that passes it are one change.
+  {
+    const SIG = /(?:^|[\s;])(?:async\s+)?(?:function\*?|def|func|fn)\s+([A-Za-z_$][\w$]{3,})\s*\(([^)]*)\)|(?:^|[\s;])(?:const|let|var)\s+([A-Za-z_$][\w$]{3,})\s*=\s*(?:async\s*)?\(([^)]*)\)\s*=>/;
+    const changedOf = (i) => (files[i].binary ? [] : (files[i].diff || '').split('\n').filter((l) => /^[-+]/.test(l) && !/^(\+\+\+|---)/.test(l)));
+    const resig = new Map();
+    for (let i = 0; i < n; i++) {
+      if (files[i].status !== 'M') continue;
+      const was = new Map(), now = new Map();
+      for (const l of changedOf(i)) { const m = l.slice(1).match(SIG); if (m) (l[0] === '-' ? was : now).set(m[1] || m[3], (m[2] ?? m[4]).replace(/\s+/g, '')); }
+      for (const [fn, ps] of was) if (now.has(fn) && now.get(fn) !== ps) (resig.get(fn) || resig.set(fn, []).get(fn)).push(i);
+    }
+    for (const [fn, ds] of resig) {
+      if (ds.length !== 1) continue;
+      const call = new RegExp('(^|[^.\\w$])' + fn.replace(/\$/g, '\\$') + '\\s*\\(');
+      const calls = (l) => call.test(l.slice(1)) && !SIG.test(l.slice(1));
+      const callers = [];
+      for (let j = 0; j < n; j++) { if (j === ds[0] || files[j].status !== 'M' || !CODE_FILE.test(files[j].path) || /\.(md|mdx|markdown|txt)$/i.test(files[j].path)) continue; const c = changedOf(j); if (c.some((l) => l[0] === '-' && calls(l)) && c.some((l) => l[0] === '+' && calls(l))) callers.push(j); }
+      // One call site: with several, the callers are as likely each their own work, brought in line.
+      if (callers.length === 1) union(ds[0], callers[0], `changes ${fn}`);
+    }
+  }
   // Clean-up chunks: a chunk that only drops styling (mask-image: none, scrollbar-width: none) which a
   // new rule elsewhere in the same file now provides goes with that rule.
   for (let u = 0; u < n; u++) {
@@ -654,11 +706,43 @@ function parserHelper(name, fs_) {
   }
   return false;
 }
+// A value held for a moment inside one function (const [treeOut, diffOut] = await Promise.all(…),
+// const key = dir + head) is how the work is done, not what it is: every place it shows up is in
+// one file, it is declared as a plain value, and nothing styles it, exports it or calls it.
+function localValue(name, fs_) {
+  const x = name.replace(/[$]/g, '\\$');
+  if (!/^[A-Za-z_$][\w$]*$/.test(name)) return false;
+  const word = new RegExp(`(^|[^\\w$.-])${x}(?![\\w$-])`);
+  const has = fs_.filter((f) => !f.binary && (f.diff || '').split('\n').some((l) => /^[-+]/.test(l) && word.test(l.slice(1))));
+  if (!has.length || new Set(has.map((f) => f.path)).size !== 1) return false;
+  const text = has.map((f) => (f.diff || '').split('\n').filter((l) => l[0] === '+').join('\n')).join('\n');
+  if (new RegExp(`\\bfunction\\*?\\s+${x}\\b|\\bclass\\s+${x}\\b|\\b${x}\\s*=\\s*(?:async\\s*)?(?:function\\b|\\([^)]*\\)\\s*=>|[\\w$]+\\s*=>)|\\bexport\\b[^\\n]*\\b${x}\\b|(^|[^\\w$.])${x}\\s*\\(`, 'm').test(text)) return false;
+  return new RegExp(`\\b(?:const|let|var)\\s+(?:${x}\\b|[\\[{][^=\\n]*\\b${x}\\b[^=\\n]*[\\]}]\\s*=)`).test(text);
+}
 // The comment you wrote above a new name usually says what it is better than the name does:
 // "/* Low-profile scrollbar treatment. */" -> low-profile scrollbar treatment; "One shared highlight
 // glides between repository rows." -> a shared highlight that glides between repository rows.
 const COMMENT_VERBS = new Set('glides slides fades shows keeps holds lives opens closes moves stays sits follows runs reads writes uses makes lets gives takes picks sorts groups tracks marks turns wraps fills draws renders appears steps hides lifts springs eases snaps scrolls points tells lists checks catches finds saves loads sends handles covers mirrors'.split(' '));
 const COMMENT_IMPERATIVE = /^(find|keep|make|use|show|let|give|take|pick|sort|group|track|mark|turn|wrap|fill|draw|render|hide|check|catch|save|load|send|handle|return|get|set|add|remove|skip|try|only|don't|do|note|todo|fixme|hack|see|when|if|this|these|it|we|i)\b/i;
+// A plain word that is only ever a field (`soft: true` set here, `x.soft` read there) is how two
+// chunks are tied, not what the change is: "Added soft" names nothing.
+function plainField(name, fs_) {
+  if (!/^[a-z][a-z0-9]*$/.test(name)) return false;
+  let seen = 0;
+  const any = new RegExp(`(^|[^\\w$-])${name}(?![\\w$-])`, 'g'), field = new RegExp(`(?:\\.|[{,(]\\s*)${name}(?![\\w$-])(?!\\s*\\()|(^|[{,(\\s])${name}\\s*:(?!:)`, 'g');
+  for (const f of fs_) {
+    if (f.binary) continue;
+    for (const l of (f.diff || '').split('\n')) {
+      if (l[0] !== '+' || l.startsWith('+++')) continue;
+      const body = l.slice(1).replace(/\/\*.*?\*\//g, ' ').replace(/(^|[\s;{}(),])\/\/.*$/, '$1');
+      const all = (body.match(any) || []).length;
+      if (!all) continue;
+      if ((body.match(field) || []).length < all) return false;
+      seen += all;
+    }
+  }
+  return seen > 0;
+}
 function commentPhrase(name, fs_) {
   for (const f of fs_) {
     const lines = (f.status === 'A' && f.content ? f.content.split('\n').map((l) => '+' + l) : (f.diff || '').split('\n'));
@@ -683,7 +767,7 @@ function commentPhrase(name, fs_) {
     const titled = first.match(/^([A-Za-z][^:(){}=<>\[\]`]{6,56}):\s+\S/)?.[1];
     // "Something failed: two soft notes" says when it plays, not what it is.
     if (/^(something|anything|nothing|everything|someone|anyone)\b/i.test(first)) continue;
-    if (titled && titled.split(' ').length >= 2 && titled.split(' ').length <= 7 && !COMMENT_IMPERATIVE.test(titled) && !/\b(is|are|was|were|should|must|can|will|does|has)\b/.test(titled)) return /^(A|An|The|One)\s/.test(titled) || (/^[A-Z][a-z]/.test(titled) && !/^[A-Z][a-z]+ [A-Z]/.test(titled)) ? titled[0].toLowerCase() + titled.slice(1) : titled;
+    if (titled && titled.split(' ').length >= 2 && titled.split(' ').length <= 7 && !COMMENT_IMPERATIVE.test(titled) && !/\b(is|are|was|were|should|must|can|will|does|has)\b/.test(titled) && !/\b\w{3,}[^s'’]s (every|each|all|the|a|an|its|their|our|your|this)\b/i.test(titled)) return /^(A|An|The|One)\s/.test(titled) || (/^[A-Z][a-z]/.test(titled) && !/^[A-Z][a-z]+ [A-Z]/.test(titled)) ? titled[0].toLowerCase() + titled.slice(1) : titled;
     if (!first || COMMENT_IMPERATIVE.test(first) || /[`(){}=<>\[\]]/.test(first) || /^(shown|kept|used|made|done|given|taken|seen|known|found|held|left|set|put|read|built|sent|written|drawn|called)\b/i.test(first)) continue;
     let words = first.split(' ');
     const cut = words.findIndex((w, i) => i >= 2 && /^(for|so|because|since|unless|but)$/i.test(w) || /[,;—]$/.test(w));
@@ -735,7 +819,8 @@ function cssSubject(fs_) {
       rem.clear(); add.clear();
     };
     for (const l of (f.diff || '').split('\n')) {
-      if (l.startsWith('@@')) { flush(); const h = l.match(/@@[^@]*@@\s*(.*\{)?/); sel = h?.[1] ? h[1].replace(/\{\s*$/, '').trim() : ''; continue; }
+      // (A rule written on one line and closed there, `svg.mix { … }`, is only the line git happened to print: the chunk is not inside it.)
+      if (l.startsWith('@@')) { flush(); const h = l.match(/@@[^@]*@@\s*(.*\{)?(.*)$/); sel = h?.[1] && !h[2].includes('}') ? h[1].replace(/\{\s*$/, '').trim() : ''; continue; }
       if (l.startsWith('+++') || l.startsWith('---')) continue;
       const body = l.slice(1);
       let text = body;
@@ -1007,6 +1092,7 @@ function testedBy(p) {
 // about a feature, so they are never split and never matched on wording.
 const LOCK_FILE = /(^|\/)(go\.(sum|mod|work\.sum)|[^/]+\.lock|package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml|bun\.lockb?)$/i;
 function suggestGroups(input, learn = {}) {
+  const ANCHOR_MIN = 3;
   // Chunks, not just files: a modified file with a few separate chunks is split into one unit per chunk,
   // so app.js's glance chunk can go with the glance feature and its settings chunk with settings. Rules
   // that only look at the path (names, folders, history, what you taught it) go through one unit per
@@ -1483,6 +1569,94 @@ function suggestGroups(input, learn = {}) {
       }
     }
   }
+  // An import that grows to match: a file already there starts importing names that one other changed
+  // file only now defines (receipt-image.js taking COLS and barcode from receipt.js, both new there).
+  // The import and the definitions are one change, however plain the names. Only when everything new
+  // on that chunk's import lines comes from that one file: a list of imports growing for several
+  // modules at once (the top of app.js) wires many features and is left to the rules for hubs.
+  {
+    const JS = /\.(?:[cm]?[jt]sx?|vue|svelte)$/i;
+    const at = new Map(); files.forEach((f, i) => (at.get(f.path) || at.set(f.path, []).get(f.path)).push(i));
+    const changedOf = (i) => (files[i].diff || '').split('\n').filter((l) => /^[-+]/.test(l) && !/^(\+\+\+|---)/.test(l));
+    const IMPORT = /^\s*import\s+(?:[\w$]+\s*,\s*)?\{([^}]*)\}\s*from\s*['"]([^'"]+)['"]/;
+    const esc = (x) => x.replace(/[$]/g, '\\$');
+    for (let i = 0; i < n; i++) {
+      if (!JS.test(files[i].path) || files[i].status !== 'M' || files[i].binary) continue;
+      const ls = changedOf(i), had = new Map(), gains = new Map();
+      for (const l of ls) { const m = l[0] === '-' && l.slice(1).match(IMPORT); if (m) for (const part of m[1].split(',')) (had.get(m[2]) || had.set(m[2], new Set()).get(m[2])).add(part.trim().split(/\s+as\s+/)[0]); }
+      let other = false;
+      for (const l of ls) {
+        const m = l[0] === '+' && l.slice(1).match(IMPORT);
+        if (!m) { if (l[0] === '+' && /^\s*import\b/.test(l.slice(1)) && !ls.some((x) => x[0] === '-' && x.slice(1).trim() === l.slice(1).trim())) other = true; continue; }
+        const q = pushResolve(files[i].path, m[2], (c) => at.has(c));
+        const fresh = m[1].split(',').map((part) => part.trim().split(/\s+as\s+/)[0]).filter((name) => /^[A-Za-z_$][\w$]*$/.test(name) && !had.get(m[2])?.has(name));
+        if (!fresh.length) continue;
+        if (!q || q === files[i].path) { other = true; continue; }
+        gains.set(q, [...(gains.get(q) || []), ...fresh]);
+      }
+      if (other || gains.size !== 1) continue;
+      const [[q, names]] = [...gains];
+      if (files[at.get(q)[0]].status !== 'M') continue;
+      for (const name of names) {
+        const def = new RegExp('^\\s*(?:export\\s+)?(?:default\\s+)?(?:async\\s+)?(?:function\\*?|const|let|var|class)\\s+' + esc(name) + '(?![\\w$])');
+        const ds = at.get(q).filter((d) => { const c = changedOf(d); return c.some((x) => x[0] === '+' && def.test(x.slice(1))) && !c.some((x) => x[0] === '-' && def.test(x.slice(1))); });
+        if (ds.length === 1) union(i, ds[0], `uses ${name}`);
+      }
+    }
+  }
+  // A change its author named: comments in several files open with the same new label
+  // ("// Hand over: the moment the commit exists…", "/* hand over: the thin mark…", "// Commit (hand
+  // over): the card slides…"). A label is two or three plain words before a colon, or in brackets
+  // just before one, that no comment already in the code carries. The chunks that carry it are one change.
+  {
+    const LABEL = /^(?:[-=*\s]*)(?:[A-Za-z][\w' -]{0,40}?\(([a-z][a-z]+(?: [a-z]+){1,2})\)|([A-Za-z][a-z]+(?: [a-z]+){1,2})):\s+\S/;
+    const PLAIN = /^(for example|for instance|in short|in other words|note that|to do|so that|that is|as before|same here|not yet|see also|as above|the same|the rest|one more|and then|or else|by default|on desktop|on mobile|on phones|in dark|in light|dark mode|light mode|dark theme|light theme|reduced motion)\b/;
+    const labelsOf = (l) => { const c = l.match(/(?:\/\/+|\/\*+|<!--)\s*(.*)$/); if (!c) return []; const m = c[1].match(LABEL); const x = (m?.[1] || m?.[2] || '').toLowerCase(); return x && !PLAIN.test(x) ? [x] : []; };
+    const oldLabels = new Set(), where = new Map();
+    for (const f of files) if (!f.binary) for (const l of (f.diff || '').split('\n')) if ((l[0] === ' ' || l[0] === '-') && !l.startsWith('---')) for (const x of labelsOf(l)) oldLabels.add(x);
+    for (let i = 0; i < n; i++) {
+      // (not a long block that only gives the label one of its sections)
+      if (files[i].binary || isAsset(kinds[i]) || coll[i] || prose(files[i].path) || files[i].add + files[i].del > 120) continue;
+      for (const l of (files[i].diff || '').split('\n')) if (l[0] === '+' && !l.startsWith('+++')) for (const x of labelsOf(l)) if (!oldLabels.has(x)) (where.get(x) || where.set(x, new Set()).get(x)).add(i);
+    }
+    for (const [x, set] of where) {
+      const is = [...set];
+      if (is.length < 2 || is.length > 6 || new Set(is.map((i) => files[i].path)).size < 2) continue;
+      for (const i of is.slice(1)) union(is[0], i, `both add ${x}`);
+    }
+  }
+  // A field handed across: one script starts putting a new key on what it sends (`soft: true` on a
+  // risk) and one other script starts reading it (`x.soft`). No import carries a field, and the name
+  // can be as plain as they come, so it only counts when no line already in the code spells it as a
+  // key or a property, just these two files bring it in, and the edits on both sides are short.
+  {
+    const SCRIPT = /\.(?:[cm]?[jt]sx?|vue|svelte)$/i, SMALL = 40;
+    const EVERYDAY = /^(name|type|kind|title|label|text|value|data|items?|list|count|size|path|file|files|url|key|keys|index|state|status|error|message|result|results|options|config|props|children|style|class|date|time|user|done|open|show|hide|more|next|prev|from|into|then|true|false|null|this|that|with|each|body|head|html|json|code|line|lines|args|self|node|page|view|mode|done|test|main|init|start|stop|width|height|left|right|top|bottom|length|default|return|function|const|async|await)$/;
+    const code = (l) => l.slice(1).replace(/\/\*.*?\*\//g, ' ').replace(/(^|[\s;{}(),])\/\/.*$/, '$1').replace(/^\s*\*.*$/, '');
+    const KEY = /(?:^|[{,(]\s*)([a-z][A-Za-z0-9]{3,})\s*:(?!:)/g, PROP = /\??\.([a-z][A-Za-z0-9]{3,})(?![\w$]|\s*\()/g;
+    const old = new Set(), keyAt = new Map(), readAt = new Map();
+    for (let i = 0; i < n; i++) {
+      if (!SCRIPT.test(files[i].path) || files[i].binary) continue;
+      for (const l of (files[i].diff || '').split('\n')) {
+        if (!l || l.startsWith('+++') || l.startsWith('---') || l.startsWith('@@')) continue;
+        const c = code(l);
+        if (l[0] !== '+') { for (const m of c.matchAll(KEY)) old.add(m[1]); for (const m of c.matchAll(PROP)) old.add(m[1]); continue; }
+        if (files[i].status !== 'M') continue;
+        for (const m of c.matchAll(KEY)) (keyAt.get(m[1]) || keyAt.set(m[1], new Set()).get(m[1])).add(i);
+        for (const m of c.matchAll(PROP)) (readAt.get(m[1]) || readAt.set(m[1], new Set()).get(m[1])).add(i);
+      }
+    }
+    for (const [x, ks] of keyAt) {
+      const rs = readAt.get(x);
+      if (!rs || old.has(x) || EVERYDAY.test(x) || STOPWORDS.has(x) || BUILTIN.test(x) || DOM_API.test(x)) continue;
+      const all = [...new Set([...ks, ...rs])], paths = new Set(all.map((i) => files[i].path));
+      const keyPaths = new Set([...ks].map((i) => files[i].path));
+      if (paths.size !== 2 || keyPaths.size !== 1 || all.length > 4 || all.some((i) => files[i].add + files[i].del > SMALL)) continue;
+      const readers = [...rs].filter((i) => !keyPaths.has(files[i].path));
+      if (!readers.length) continue;
+      for (const i of all.slice(1)) union(all[0], i, `uses ${x}`, 0.9);
+    }
+  }
   // A hub whose names mostly (60%+) go to one feature is that feature's own big chunk (the cart's 370
   // lines of styles: 50 of its names used by the cart's view, a few by the cards). Joining it to
   // that one feature fuses nothing else. Run again once the softer evidence below has gathered a
@@ -1495,6 +1669,65 @@ function suggestGroups(input, learn = {}) {
       if (rs.length >= 3 && rs.length >= 0.6 * total && find(d) !== r) union(r, d, rs[0]);
     }
   };
+  // A route is a contract between two files: the server answers '/api/x/branch' and the page calls
+  // it. A file that adds the call and the chunk that adds (or edits) the answer are one feature.
+  // The answering side is the line that tests or registers the path (=== '/api/…', .get('/api/…'));
+  // a changed line belongs to the route named by the nearest such line above it in its chunk.
+  // The caller has to be a whole file (a new page, a file changed in one place): one chunk of a
+  // long file that happens to call a route is too small a hold on everything that route's chunk does.
+  {
+    const ROUTE = /['"`](\/[a-z][\w-]*(?:\/[\w:.-]+)+)(?=['"`?/$])/gi;
+    const SERVES = /(===?|!==?)\s*['"`]\/|['"`]\s*(===?|!==?)|\bcase\s+['"`]\/|\.(get|post|put|patch|delete|all|use|route|on|handle|HandleFunc)\(\s*['"`]\/|@\w+(\.\w+)*\(\s*['"`]\/|\bpath\(\s*['"`]\//;
+    const codeUnit = (i) => !isAsset(kinds[i]) && !coll[i] && !prose(files[i].path) && !files[i].binary && files[i].status !== 'D' && !/\.(s?css|less|sass|html?|svg|liquid)$/i.test(files[i].path);
+    const serves = new Map(), calls = new Map();
+    const note = (m, r, i, v) => { const at = m.get(r) || m.set(r, new Map()).get(r); at.set(i, Math.max(at.get(i) || 0, v)); };
+    for (let i = 0; i < n; i++) {
+      if (!codeUnit(i)) continue;
+      let open = [];
+      for (const l of (files[i].diff || '').split('\n')) {
+        if (/^(\+\+\+|---|@@)/.test(l)) { if (l.startsWith('@@')) open = []; continue; }
+        const body = l.slice(1), rs = [...body.matchAll(ROUTE)].map((m) => m[1]).filter((r) => !/\.[a-z0-9]{1,5}$/i.test(r) && !/^\/(usr|opt|bin|etc|var|tmp|home|Users|dev|proc|lib|mnt|private)\//.test(r));
+        const serving = rs.length && SERVES.test(body);
+        if (serving) { open = rs; if (l[0] === '+') for (const r of rs) note(serves, r, i, 2); continue; }
+        if (l[0] === '+' || l[0] === '-') for (const r of open) note(serves, r, i, 1);
+        if (l[0] === '+') for (const r of rs) note(calls, r, i, 1);
+      }
+    }
+    // One chunk that brings in a whole table of routes (a new server file's worth) is a hub: every
+    // page calls it, and joining them all through it would make one commit of the lot.
+    const freshIn = new Map();
+    for (const [, to] of serves) for (const [j, v] of to) if (v === 2) freshIn.set(j, (freshIn.get(j) || 0) + 1);
+    for (const [r, from] of calls) {
+      const to = serves.get(r);
+      if (!to) continue;
+      for (const j of [...to.keys()]) if (freshIn.get(j) > 2) to.delete(j);
+      const callers = [...from.keys()].filter((i) => !to.has(i) && !files[i].unitOf), paths = new Set(callers.map((i) => files[i].path));
+      if (!callers.length || paths.size > 2) continue;
+      // An answer that is new settles it; an edited answer counts only for a caller that is itself new.
+      const fresh = [...to].filter(([, v]) => v === 2).map(([j]) => j), edited = [...to].filter(([, v]) => v === 1).map(([j]) => j);
+      for (const i of callers) for (const j of fresh.length ? fresh : isNew[i] && edited.length === 1 ? edited : []) if (files[i].path !== files[j].path) union(i, j, `uses ${r}`);
+    }
+    // The same contract one level down: a new page sends a field with its call (api('/api/repos/manage',
+    // { action: 'init', add: true })) and one handler chunk starts reading it (body.add). A field the
+    // handler read before, or one that several new pages send, settles nothing.
+    const sent = new Map(), taken = new Map();
+    for (let i = 0; i < n; i++) {
+      if (!codeUnit(i)) continue;
+      const lines = (files[i].diff || '').split('\n');
+      if (isNew[i] && !files[i].unitOf) {
+        for (const l of lines) if (l[0] === '+' && !l.startsWith('+++')) for (const call of l.slice(1).matchAll(/['"`]\/[a-z][\w-]*(?:\/[\w:.-]+)+[^'"`]*['"`]\s*,\s*\{([^{}]*)\}/gi)) for (const k of call[1].matchAll(/(?:^|,)\s*([A-Za-z_$][\w$]*)\s*(?=[:,]|$)/g)) (sent.get(k[1]) || sent.set(k[1], new Set()).get(k[1])).add(i);
+      } else if (files[i].status === 'M') {
+        const had = new Set(lines.filter((l) => l[0] === ' ' || (l[0] === '-' && !l.startsWith('---'))).flatMap((l) => [...l.matchAll(/\bbody\.([A-Za-z_$][\w$]*)/g)].map((m) => m[1])));
+        for (const l of lines) if (l[0] === '+' && !l.startsWith('+++')) for (const m of l.slice(1).matchAll(/\bbody\.([A-Za-z_$][\w$]*)\b(?!\s*\()/g)) if (!had.has(m[1])) (taken.get(m[1]) || taken.set(m[1], new Set()).get(m[1])).add(i);
+      }
+    }
+    for (const [k, from] of sent) {
+      const to = taken.get(k);
+      if (!to || from.size !== 1 || to.size !== 1 || /^(id|name|type|path|action|act|data|value|text|body|repo|key|kind)$/.test(k)) continue;
+      const [i] = from, [j] = to;
+      if (files[i].path !== files[j].path) union(i, j, `uses ${k}`);
+    }
+  }
   // A long address or path in quotes that leaves one file and turns up in one other (the icon
   // font's stylesheet link taken out of the head and put in the footer) was moved there.
   {
@@ -1576,6 +1809,21 @@ function suggestGroups(input, learn = {}) {
       if (sig) { if (!bySig.has(sig)) bySig.set(sig, []); bySig.get(sig).push(i); }
     }
     for (const [sig, is] of bySig) if (is.length >= 2) for (const j of is.slice(1)) union(is[0], j, 'same edit');
+    // One property taken out everywhere (backdrop-filter gone from seven rules, whatever each was set
+    // to, with or without its -webkit- twin): chunks of a stylesheet that only delete declarations of
+    // the same property, three or more of them, are one sweep.
+    {
+      const DECL = /^\s*(?:-(?:webkit|moz|ms|o)-)?([a-z][a-z-]+)\s*:\s*[^;{}]+;?\s*$/;
+      const gone = new Map();
+      for (let i = 0; i < n; i++) {
+        if (!files[i].unitOf || files[i].add || !files[i].del || files[i].del > 4 || !/\.(s?css|less|sass|styl)$/i.test(files[i].path)) continue;
+        const ls = (files[i].diff || '').split('\n').filter((l) => l[0] === '-' && !l.startsWith('---') && l.slice(1).trim());
+        const props = ls.map((l) => l.slice(1).match(DECL)?.[1]);
+        if (!props.length || props.some((x) => !x) || new Set(props).size !== 1) continue;
+        (gone.get(props[0]) || gone.set(props[0], []).get(props[0])).push(i);
+      }
+      for (const is of gone.values()) if (is.length >= 3) for (const j of is.slice(1)) union(is[0], j, 'same edit');
+    }
     // The very same lines put in or taken out of several files (one option added to each
     // package's tsconfig) are one edit as well, whatever shape it has.
     {
@@ -1818,6 +2066,8 @@ function suggestGroups(input, learn = {}) {
       if (ranked.length > 1 && ranked[1][1] === ranked[0][1]) continue;
       const best = src.filter((i) => files[i].path === ranked[0][0]).map((i) => [i, mine.filter((t) => srcNames.get(i).has(t))]).sort((a, b) => b[1].length - a[1].length)[0];
       if (members(find(u)).some((k) => src.includes(k) && files[k].path !== ranked[0][0])) continue;
+      // A test chunk a harder fact already put with the code it checks (the field it asserts on) has its subject.
+      if (members(find(u)).some((k) => src.includes(k) && linkEvidence.some((e) => (e.a === u || e.b === u) && e.confidence >= 0.9 && src.includes(e.a === u ? e.b : e.a)))) continue;
       if (best && best[1].length) union(best[0], u, `both touch ${sig[u].shown.get(best[1][0]) || best[1][0].slice(2)}`, 0.86);
     }
   }
@@ -1977,8 +2227,144 @@ function suggestGroups(input, learn = {}) {
     const off = new Set(bestCut.parts.flat());
     return [...cutSharedChunks(idx.filter((i) => !off.has(i)), depth + 1, true), ...bestCut.parts.flatMap((m) => cutSharedChunks(m, depth + 1, true))];
   };
+  // Several new modules that know nothing of each other, wired in through the same chunks (the
+  // imports at the top of app.js, the buttons in index.html, one long block of styles) are several
+  // features, however many chunks tie them into one group. Each new module is an anchor. A changed
+  // line that names something only one anchor has (what it exports, a class or id only it uses)
+  // is that anchor's line, and so is a line that shares a brand-new name with such a line. A chunk
+  // goes with the anchor most of its lines serve; a chunk no anchor claims stays with what it is
+  // tied to, and pieces tied to no anchor at all (another feature caught in the same chunks) leave
+  // together as their own commit.
+  const cutByAnchors = (idx) => {
+    if (idx.length < 6) return [idx];
+    const inside = new Set(idx);
+    const SRC = /\.(?:[cm]?[jt]sx?|vue|svelte|py|rb|go|rs|php|java|kt|swift)$/i;
+    // (A module of a few very long lines, a dozen exported drawings, is as much a module as one of twenty short ones.)
+    const anchors = idx.filter((i) => isNew[i] && !files[i].unitOf && !files[i].binary && SRC.test(files[i].path) && !isTestPath(files[i].path) && (files[i].add >= 20 || (files[i].add >= 8 && (files[i].bytes || 0) >= 2000)));
+    if (anchors.length < ANCHOR_MIN) return [idx];
+    const all = [...linkEvidence, ...heldEvidence].filter((e) => inside.has(e.a) && inside.has(e.b) && e.a !== e.b);
+    const strong = all.filter((e) => e.confidence >= MIN_GROUP_LINK_EVIDENCE);
+    const textOf = (i) => files[i].content || addedText(files[i]);
+    // Anchors that touch each other (one imports the other, any tie at all) are one feature.
+    const cls = new Map(anchors.map((i) => [i, i]));
+    const top = (i) => { while (cls.get(i) !== i) i = cls.get(i); return i; };
+    // Unless one of the two is a shared module: a new file that three or more files here import (the
+    // drawings every empty state shows) is its own piece of work, not part of whichever new page uses it too.
+    const importersOf = (b) => new Set(files.filter((f, k) => k !== b && f.path !== files[b].path && importsIn(addedText(f)).some((spec) => resolveImport(f.path, spec, byPath) === b)).map((f) => f.path)).size;
+    const sharedMod = new Set(anchors.filter((b) => importersOf(b) >= 3));
+    for (const e of all) if (cls.has(e.a) && cls.has(e.b) && !sharedMod.has(e.a) && !sharedMod.has(e.b)) cls.set(top(e.b), top(e.a));
+    for (const a of anchors) for (const b of anchors) {
+      if (a === b || top(a) === top(b) || sharedMod.has(a) || sharedMod.has(b)) continue;
+      const stem = path.basename(files[b].path, path.extname(files[b].path));
+      if (importsIn(addedText(files[a])).some((spec) => resolveImport(files[a].path, spec, byPath) === b) || (stem.length >= 4 && new RegExp(`(^|[^\\w-])${stem.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([^\\w-]|$)`).test(textOf(a)))) cls.set(top(b), top(a));
+    }
+    const classes = [...new Set(anchors.map(top))];
+    if (classes.length < ANCHOR_MIN) return [idx];
+    // Names: telling ones only (camelCase, kebab-case, snake_case), four letters or more.
+    const NAME = /[A-Za-z_$][\w$]*(?:-[A-Za-z0-9_$]+)*/g;
+    // (aria-haspopup and its like are the platform's words, never a feature's own.)
+    const telling = (t) => t.length >= 5 && /[a-z0-9][A-Z]|[A-Za-z0-9][-_][A-Za-z0-9]/.test(t) && !/^(aria|http|utf|iso|no|x)-/i.test(t);
+    const namesIn = (l) => (l.match(NAME) || []).filter(telling);
+    // In a stylesheet only what a selector names counts: every rule spells border-radius.
+    const SHEET = /\.(s?css|less|sass|styl)$/i;
+    const namesAt = (i, l) => (SHEET.test(files[i].path) ? [...l.matchAll(/[.#\[]([A-Za-z_][\w-]*)/g)].map((m) => m[1]).filter(telling) : namesIn(l));
+    const old = new Set();
+    for (const f of files) for (const l of (f.diff || '').split('\n')) if ((l[0] === ' ' || l[0] === '-') && !l.startsWith('---')) for (const t of namesIn(l)) old.add(t);
+    const vocab = new Map(); // name -> anchor class, or null once two claim it
+    // A module's own file name is its own, whoever else spells it (the page that imports the drawings).
+    const locked = new Set();
+    for (const a of anchors) { const stem = path.basename(files[a].path, path.extname(files[a].path)); if (telling(stem) && !locked.has(stem)) { vocab.set(stem, top(a)); locked.add(stem); } else if (locked.has(stem)) vocab.set(stem, null); }
+    const claim = (t, c) => { if (locked.has(t)) return; if (!vocab.has(t)) vocab.set(t, c); else if (vocab.get(t) !== c) vocab.set(t, null); };
+    for (const a of anchors) {
+      const c = top(a);
+      for (const t of namesIn(textOf(a))) if (!old.has(t)) claim(t, c);
+      // (what it exports is read from all of it that is shown, not only the opening lines)
+      for (const t of exportsOf((files[a].content ? files[a].content + '\n' : '') + addedText(files[a]))) claim(t, c);
+    }
+    const rest = idx.filter((i) => !cls.has(i));
+    const linesOf = new Map(rest.map((i) => [i, (files[i].diff || '').split('\n').filter((l) => /^[-+]/.test(l) && !/^(\+\+\+|---)/.test(l))]));
+    const label = new Map(rest.map((i) => [i, linesOf.get(i).map(() => null)]));
+    const read = () => {
+      let moved = false;
+      for (const i of rest) linesOf.get(i).forEach((l, k) => {
+        if (label.get(i)[k] != null) return;
+        const votes = new Map();
+        for (const t of namesAt(i, l)) { const c = vocab.get(t); if (c != null) votes.set(c, (votes.get(c) || 0) + 1); }
+        const ranked = [...votes].sort((x, y) => y[1] - x[1]);
+        if (ranked.length && (ranked.length === 1 || ranked[0][1] > ranked[1][1])) { label.get(i)[k] = ranked[0][0]; moved = true; }
+      });
+      return moved;
+    };
+    read();
+    for (let round = 0; round < 3; round++) {
+      // A brand-new name on an anchor's line (the id of the button that opens it) is that anchor's too.
+      const seen = new Map();
+      for (const i of rest) linesOf.get(i).forEach((l, k) => { if (l[0] !== '+') return; const c = label.get(i)[k]; for (const t of namesAt(i, l)) if (!old.has(t) && !vocab.has(t)) { const s = seen.get(t) || seen.set(t, new Set()).get(t); s.add(c == null ? -1 : c); } });
+      let grew = false;
+      for (const [t, s] of seen) { const cs = [...s].filter((c) => c !== -1); if (cs.length === 1) { vocab.set(t, cs[0]); grew = true; } }
+      if (!grew || !read()) break;
+    }
+    const side = new Map(anchors.map((a) => [a, top(a)]));
+    const share = new Map(), pure = new Map(); // unit -> how much of it is labelled at all; whether one anchor has most of it
+    for (const i of rest) {
+      const votes = new Map(), first = new Map(); let got = 0;
+      label.get(i).forEach((c, k) => { if (c == null) return; votes.set(c, (votes.get(c) || 0) + 1); if (!first.has(c)) first.set(c, k); got++; });
+      share.set(i, got / Math.max(1, linesOf.get(i).length));
+      pure.set(i, votes.size === 1 && share.get(i) >= 0.5);
+      // A hard tie to the module itself also counts (the route it calls), however few lines name it.
+      let held = false;
+      // (Not to a shared module: every screen imports the drawings, and the import line alone makes none of them the drawings' own.)
+      for (const e of strong) { const o = e.a === i ? e.b : e.b === i ? e.a : -1; if (o >= 0 && cls.has(o) && (!sharedMod.has(o) || e.reason.startsWith('moves '))) { held = true; if (!votes.has(top(o))) { votes.set(top(o), 0.5); first.set(top(o), 1e9); } } }
+      // Two stray lines in fifty prove nothing: the chunk is someone else's.
+      if (!votes.size || (!held && share.get(i) < 0.2)) continue;
+      side.set(i, [...votes].sort((x, y) => y[1] - x[1] || first.get(x[0]) - first.get(y[0]))[0][0]);
+    }
+    // What no anchor claims: pieces that hold together on their own, each sent where its ties point.
+    const free = rest.filter((i) => !side.has(i));
+    const par = new Map(free.map((i) => [i, i]));
+    const root = (i) => { while (par.get(i) !== i) { par.set(i, par.get(par.get(i))); i = par.get(i); } return i; };
+    for (const e of strong) if (par.has(e.a) && par.has(e.b)) { const a = root(e.a), b = root(e.b); if (a !== b) par.set(b, a); }
+    const comps = new Map();
+    for (const i of free) { const r = root(i); if (!comps.has(r)) comps.set(r, []); comps.get(r).push(i); }
+    const own = [];
+    for (const m of comps.values()) {
+      const votes = new Map();
+      for (const e of all) {
+        const mine = m.includes(e.a) ? e.a : m.includes(e.b) ? e.b : -1, o = mine === e.a ? e.b : e.a;
+        if (mine < 0 || m.includes(o) || !side.has(o) || (sharedMod.has(o) && !e.reason.startsWith('moves '))) continue;
+        // A tie into a chunk that several features share says nothing about which of them it means,
+        // unless it names a line one of them owns.
+        const x = e.reason.match(/^(?:uses|both add|both drop|both touch|defines|changes|moves) (.+)$/)?.[1];
+        let c = null;
+        if (cls.has(o) || pure.get(o)) c = side.get(o);
+        else if (x) { const ls = new Set(linesOf.get(o).map((l, k) => (l.includes(x) ? label.get(o)[k] : null)).filter((v) => v != null)); if (ls.size === 1) c = [...ls][0]; }
+        if (c != null) votes.set(c, (votes.get(c) || 0) + e.confidence);
+      }
+      const best = [...votes].sort((x, y) => y[1] - x[1])[0];
+      if (best) for (const i of m) side.set(i, best[0]);
+      else own.push(m);
+    }
+    const parts = new Map(classes.map((c) => [c, []]));
+    for (const i of idx) if (side.has(i)) parts.get(side.get(i)).push(i);
+    const stood = classes.filter((c) => parts.get(c).length >= 2);
+    if (stood.length < ANCHOR_MIN) return [idx];
+    // An anchor nothing else stands with keeps to the biggest part; so does a lone unclaimed chunk.
+    const main = stood.slice().sort((x, y) => parts.get(y).length - parts.get(x).length)[0];
+    const out = stood.map((c) => parts.get(c));
+    const mainPart = parts.get(main);
+    for (const c of classes) if (!stood.includes(c)) mainPart.push(...parts.get(c));
+    for (const m of own) {
+      if (m.length >= 2) { out.push(m); continue; }
+      // A lone chunk goes with the rest of its own file when that is here, else it stands alone.
+      const tie = all.filter((e) => (e.a === m[0] || e.b === m[0]) && files[e.a].path === files[e.b].path).sort((x, y) => y.confidence - x.confidence)[0];
+      const o = tie ? (tie.a === m[0] ? tie.b : tie.a) : -1;
+      const home = out.find((p) => p.includes(o));
+      if (home) home.push(m[0]); else out.push(m);
+    }
+    return out;
+  };
   if (typeof learn.debug === 'function') learn.debug({ files, edges: [...linkEvidence, ...heldEvidence.map((e) => ({ ...e, held: true }))] });
-  let groups = [...buckets.values()].flatMap((idx) => splitWeakBridges(idx).flatMap((part) => cutThinBridges(part)).flatMap((part) => cutSharedChunks(part)).map((part) => ({ idx: part })));
+  let groups = [...buckets.values()].flatMap((idx) => splitWeakBridges(idx).flatMap((part) => cutThinBridges(part)).flatMap((part) => cutSharedChunks(part)).flatMap((part) => cutByAnchors(part)).map((part) => ({ idx: part })));
   // A file whose chunks tie to nothing outside it stays whole. Splitting one file into several commits
   // needs a witness: another file that one of the pieces belongs with (the script's new call and the
   // style it uses). With none, the pieces are one person's pass over one file, and one commit.
@@ -1996,6 +2382,33 @@ function suggestGroups(input, learn = {}) {
       const mine = others[0].idx.filter((i) => files[i].path === p);
       if (!mine.some((i) => files[i].home) && s.own[0].idx.length > 2) continue;
       others[0].idx.push(...s.own[0].idx); s.own[0].idx = [];
+    }
+    // A short file (eight chunks at most) with two or more of its chunks in one feature and the rest
+    // in lone pieces is the same case: none of the pieces has a witness, so the file goes whole.
+    for (const [p, s] of solo) {
+      const mine = s.own.filter((g) => g.idx.length);
+      if (!s.mixed || mine.length < 1 || /\.(s?css|less|sass|styl)$/i.test(p)) continue;
+      const all = files.filter((f) => f.path === p).length;
+      const others = groups.filter((g) => !mine.includes(g) && g.idx.some((i) => files[i].path === p));
+      if (others.length !== 1 || all > 8 || !others[0].idx.some((i) => files[i].path !== p) || others[0].idx.filter((i) => files[i].path === p).length < 2) continue;
+      for (const g of mine) { others[0].idx.push(...g.idx); g.idx = []; }
+    }
+    // The same with more pieces: a long file reworked from top to bottom, most of its chunks already
+    // in one commit with the files that work came with, and a handful left over that tie only to
+    // each other. They have no witness either, so they follow the bulk of their file. Not in a
+    // stylesheet: what is left over there is as often a round of polish that stands on its own.
+    for (const [p, s] of solo) {
+      if (!s.mixed || !s.own.some((g) => g.idx.length) || /\.(s?css|less|sass|styl)$/i.test(p)) continue;
+      const all = files.filter((f) => f.path === p).length;
+      if (all < 12) continue;
+      const host = groups.filter((g) => !s.own.includes(g)).map((g) => [g, g.idx.filter((i) => files[i].path === p).length]).sort((x, y) => y[1] - x[1])[0];
+      if (host && host[1] >= all * 0.6) { for (const g of s.own) { host[0].idx.push(...g.idx); g.idx = []; } continue; }
+      // Or the other way round: seven chunks in ten of the long file are still in pieces of its own, and only a few
+      // chunks left with another file's feature. The pieces that stayed are the one pass over this
+      // file that has no witness, and they are one commit.
+      const mine = s.own.filter((g) => g.idx.length);
+      const kept = mine.reduce((t, g) => t + g.idx.length, 0);
+      if (mine.length >= 2 && kept >= all * 0.7) { const [first, ...rest] = mine; for (const g of rest) { first.idx.push(...g.idx); g.idx = []; } first.broad = first.idx.length >= 8; }
     }
     groups = groups.filter((g) => g.idx.length);
   }
@@ -2676,7 +3089,7 @@ function suggestGroups(input, learn = {}) {
         let bonus = 0;
         for (const [y, d] of count) if (y !== x && [...wordsOf_(y)].some((w) => ws.has(w))) bonus += d;
         return [x, c + bonus * 0.5 + (ws.size >= 2 ? 0.75 : 0), c];
-      }).filter(([x, , c]) => featureName(x) && !parserHelper(x, g.idx.map((i) => files[i])) && (c >= 2 || g.idx.length <= 3 || featureName(x).includes(' ')));
+      }).filter(([x, , c]) => featureName(x) && !parserHelper(x, g.idx.map((i) => files[i])) && !localValue(x, g.idx.map((i) => files[i])) && !plainField(x, g.idx.map((i) => files[i])) && (c >= 2 || g.idx.length <= 3 || featureName(x).includes(' ')));
       // Every tie was plumbing: try the other new functions, defined in one chunk and called in another.
       if (!scored.length && [...count].length) {
         const units = g.idx.map((i) => files[i]);
@@ -2686,7 +3099,11 @@ function suggestGroups(input, learn = {}) {
         }
       }
       const multi = (x) => (featureName(x).includes(' ') ? 1 : 0);
-      const top = scored.sort((a, b) => multi(b[0]) - multi(a[0]) || b[1] - a[1] || featureName(b[0]).split(/[ -]/).length - featureName(a[0]).split(/[ -]/).length || a[0].length - b[0].length)[0];
+      // Between two names that tie as many chunks, the one the change makes (a function it defines
+      // and calls: rememberDone) says more than one it only mentions (a folder name in a path).
+      const groupAdded = scored.length > 1 ? g.idx.map((i) => addedText(files[i])).join('\n') : '';
+      const made = (x) => (/^[A-Za-z_$][\w$]*$/.test(x) && new RegExp(`\\bfunction\\*?\\s+${x.replace(/[$]/g, '\\$')}\\s*\\(|\\b${x.replace(/[$]/g, '\\$')}\\s*=\\s*(?:async\\s*)?(?:function\\b|\\([^)]*\\)\\s*=>)`).test(groupAdded) ? 1 : 0);
+      const top = scored.sort((a, b) => multi(b[0]) - multi(a[0]) || b[1] - a[1] || made(b[0]) - made(a[0]) || featureName(b[0]).split(/[ -]/).length - featureName(a[0]).split(/[ -]/).length || a[0].length - b[0].length)[0];
       // A comment that titles what it sits on ("// The side panel: reviewing a batch ...") names the group;
       // one that is a sentence ("// The header should agree: ...") does not.
       const titled = (() => {
@@ -2859,6 +3276,12 @@ function suggestGroups(input, learn = {}) {
       const said = readIntent(fs_) || recordsSubject(fs_) || recordFieldSubject(fs_) || configSubject(fs_) || jsonKeysSubject(fs_) || (fs_.some((f) => f.status === 'A' && !isAsset(kindOf(f.path))) ? '' : metaSubject(fs_)); // a new page's own meta tags are not its story
       if (said) Object.assign(msg, { gitmoji: said, conventional: (msg.conventional?.match(/^([a-z]+(?:\([^)]*\))?!?: )/)?.[1] || '') + said[0].toLowerCase() + said.slice(1) });
     }
+    // A data file that gained whole records, with nothing else in the commit but the media they
+    // name (six new posts in portfolio-data.json and their videos): the records are the story.
+    if (/^(Updated|Added) [\w ]+$/.test(msg.gitmoji || '')) {
+      const said = jsonRecordsSubject(fs_);
+      if (said) Object.assign(msg, { type: 'feat', emoji: learn.emojiForType?.feat || '✨', gitmoji: said, conventional: (msg.conventional?.match(/^([a-z]+(?:\([^)]*\))?!?: )/)?.[1] || '') + said[0].toLowerCase() + said.slice(1) });
+    }
     // A weak subject borrows the user's own words for this part of the code: past commits that
     // touched the same files, when two of them agree on a phrase ("repo list", "sheet").
     if (!shaped && Array.isArray(learn.history) && learn.history.length && weakSubject(msg.gitmoji)) {
@@ -2905,6 +3328,19 @@ function suggestGroups(input, learn = {}) {
       const gm = `Changed “${g.swap[0]}” to “${g.swap[1]}” across ${fs_.length} files`;
       Object.assign(msg, { type: msg.type === 'test' ? 'chore' : msg.type, gitmoji: gm, conventional: (msg.conventional?.match(/^([a-z]+(?:\([^)]*\))?!?: )/)?.[1] || '') + 'change' + gm.slice(7) });
     }
+    // Styles that were only taken out (no chunk adds a line) are a removal, named for the property
+    // most of the chunks drop: "Removed backdrop filter and glass blur", not "Refined colours in button".
+    if (!shaped && g.idx.length >= 3 && /^(Refined|Updated|Simplified|Reworked|Changed) /.test(msg.gitmoji || '') && g.idx.every((i) => /\.(s?css|less|sass|styl)$/i.test(files[i].path) && !files[i].add && files[i].del)) {
+      const per = new Map();
+      for (const i of g.idx) { const seen = new Set(); for (const l of (files[i].diff || '').split('\n')) { const m = l[0] === '-' && !l.startsWith('---') && l.slice(1).match(/^\s*(?:-(?:webkit|moz|ms|o)-)?(--[a-z][\w-]*|[a-z][a-z-]+)\s*:\s*[^;{}]+;?\s*$/); if (m) seen.add(m[1]); } for (const x of seen) per.set(x, (per.get(x) || 0) + 1); }
+      const ranked = [...per].sort((a, b) => b[1] - a[1]);
+      const say = (x) => x.replace(/^--/, '').replace(/-/g, ' ');
+      if (ranked.length && ranked[0][1] >= g.idx.length * 0.5) {
+        const also = ranked.slice(1).find(([x, c]) => c >= 2 && !say(x).includes(say(ranked[0][0])) && !say(ranked[0][0]).includes(say(x)));
+        const gm = `Removed ${say(ranked[0][0])}${also ? ` and ${say(also[0])}` : ''}`;
+        Object.assign(msg, { emoji: learn.emojiForType?.remove || '🔥', gitmoji: gm, conventional: (msg.conventional?.match(/^([a-z]+(?:\([^)]*\))?!?: )/)?.[1] || '') + 'remove' + gm.slice(7) });
+      }
+    }
     // A sweep of spelling fixes says so, with the word when there was just one.
     if (Array.isArray(g.typos) && !shaped) {
       const gm = g.typos.length === 1 ? `Fixed typo “${g.typos[0][0]}”${fs_.length > 1 ? ` in ${fs_.length} files` : ''}` : `Fixed typos in ${fs_.length > 3 ? fs_.length + ' files' : names}`;
@@ -2916,6 +3352,13 @@ function suggestGroups(input, learn = {}) {
     msg.gitmoji = msg.gitmoji.replace(/\b(\w{3,}) for (?:the )?\1s$/i, '$1');
     // Taking something out is 🔥 whatever it was: a button, a page, a folder of images.
     if (/^Removed /.test(msg.gitmoji) && !/ and (added|updated|changed) /.test(msg.gitmoji) && msg.type !== 'style' && ['✨', '🍱'].includes(msg.emoji)) msg.emoji = learn.emojiForType?.remove || '🔥';
+    // "Added The branch switcher": a phrase lifted from the start of a comment keeps its capital; mid-subject it reads as a slip.
+    if (msg.gitmoji) msg.gitmoji = msg.gitmoji.replace(/^([A-Z][a-z]+) (The|An?) (?=[a-z])/, (m, v, art) => `${v} ${art.toLowerCase()} `);
+    // "Added Link preview card (Open Graph / Twitter card), 1200×630": a title lifted whole from a file's
+    // opening comment keeps its aside and its measurements. The subject is the thing: "Added a link preview card".
+    if (msg.gitmoji) msg.gitmoji = msg.gitmoji.replace(/^(Added|Updated|Reworked) ([A-Z][a-z]+)((?: [a-z][a-z-]*){1,4}) \([^)]*\)(?:,.*)?$/, (m, v, w, rest) => `${v} ${v === 'Added' ? (/^[aeiou]/i.test(w) ? 'an ' : 'a ') : ''}${w.toLowerCase()}${rest}`);
+    // "Updated file row in commit view" reads as "updated file" at a glance; the article sets the noun apart.
+    if (msg.gitmoji) msg.gitmoji = msg.gitmoji.replace(/^(Updated|Changed|Refined|Reworked) (file|files|app|code) (?!in |for |of |and |to |on |from |with )(?=[a-z]+ )/, '$1 the $2 ');
     if (learn.tense === 'imperative') msg.gitmoji = toImperative(msg.gitmoji);
     return {
       id: 'g' + (k + 1), ...(g.at != null ? { fixedAt: g.at } : {}),
@@ -3101,6 +3544,35 @@ function recordsSubject(fs_) {
   return came === 1 ? `Added a new ${one}` : `Added ${came} ${many}`;
 }
 
+// The same for a JSON list: objects added straight under a named array ("posts": [ { … }, { … } ).
+// Only when the JSON file is the one thing to read in the commit; the rest is media.
+function jsonRecordsSubject(fs_) {
+  const paths = [...new Set(fs_.map((f) => f.path))];
+  const data = paths.filter((p) => /\.json$/i.test(p) && !/(^|\/)(package(-lock)?|tsconfig[\w.-]*|composer|manifest)\.json$/i.test(p));
+  if (data.length !== 1 || paths.some((p) => p !== data[0] && !isAsset(kindOf(p)))) return '';
+  const counts = new Map();
+  for (const f of fs_) {
+    if (f.path !== data[0] || f.status !== 'M') continue;
+    const ls = (f.diff || '').split('\n');
+    let key = '', indent = '';
+    for (let k = 0; k < ls.length; k++) {
+      const head = ls[k].match(/^[ +]\s*"([A-Za-z][\w-]*)":\s*\[\s*$/);
+      if (head) { const next = ls[k + 1]?.match(/^\+(\s+)\{\s*$/); if (key && next && next[1].length > indent.length) continue; key = next ? head[1] : ''; indent = next ? next[1] : ''; continue; } // (a list inside a record is part of the record)
+      if (!key) continue;
+      if (ls[k] === '+' + indent + '{') counts.set(key, (counts.get(key) || 0) + 1);
+      else if (/^[ +-]\s*\]/.test(ls[k]) && ls[k].slice(1).match(/^\s*/)[0].length < indent.length) key = '';
+    }
+  }
+  if (counts.size !== 1) return '';
+  const [[key, came]] = [...counts];
+  const what = key.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[-_]+/g, ' ').toLowerCase();
+  if (!/^[a-z]+( [a-z]+)?$/.test(what) || /^(data|items|list|entries|records|values|results)$/.test(what)) return '';
+  const many = what.endsWith('s') ? what : what + 's', one = what.replace(/s$/, '');
+  // A long file's diff is shown cut short: then the count is only of what is shown, and is left out.
+  const cut = fs_.some((f) => f.path === data[0] && (f.diff || '').length >= 11900);
+  return cut ? `Added new ${many}` : came === 1 ? `Added a new ${one}` : `Added ${came} new ${many}`;
+}
+
 // One field of one record in a data list changed (link: … under "description: Brainfish"): the record's
 // own name says which. "Changed the Brainfish link in timeline".
 function recordFieldSubject(fs_) {
@@ -3204,7 +3676,7 @@ function readIntent(fs_) {
       if (at) { if (+at[1] - end > 3) route = ''; end = +at[1] + +(at[2] ?? 1); }
       const r = l.slice(1).match(/(?:===?\s*|\.(?:get|post|put|patch|delete)\(\s*)['"]\/(?:api\/)?([a-z][\w-]*(?:\/[a-z][\w-]*)*)['"]/);
       if (r && l[0] !== '-') route = r[1].split('/').pop();
-      if (l[0] === '+') for (const m of l.slice(1).matchAll(/\bbody\.([a-z][\w$]*)|searchParams\.get\(\s*['"]([\w-]+)['"]/g)) {
+      if (l[0] === '+') for (const m of l.slice(1).matchAll(/\bbody\.([a-z][\w$]*)\b(?!\s*\()|searchParams\.get\(\s*['"]([\w-]+)['"]/g)) {
       const x = m[1] || m[2];
       if (/^(body|data|value|values|id|name|type|text|options|opts|params|payload|input|args|result)$/.test(x)) continue;
       if (seen.has(x) || new RegExp(`\\bbody\\.${x}\\b|['"]${x}['"]`).test(old)) continue;
@@ -3294,6 +3766,9 @@ const WEAK_CONTEXTS = new Set(['load', 'render', 'draw', 'handle', 'onclick', 'o
 // Short words a person would write; anything else that short is code shorthand (pkg, cfg, el).
 const SHORT_OK = new Set('ui ux qr id os ai db on in up to by of at go do no it or as be app tab row key map box bar log tag url api css svg all new set get add top end day run git and for the out off one two few its use'.split(' '));
 function usefulContexts(f) {
+  // In a stylesheet the line git prints after @@ is often a whole rule, opened and closed on one
+  // line (`svg.mix { … }`): the chunk below it is not inside that rule, so it names nothing here.
+  if (kindOf(f.path) === 'style' && f.diff) f = { ...f, diff: f.diff.replace(/^(@@[^@]*@@)[^\n]*\{[^{\n]*\}[^{\n]*$/gm, '$1') };
   return [...new Set(contextsOf(f))].filter((name) => !WEAK_CONTEXTS.has(name.toLowerCase()) && name.toLowerCase().split(/\s+/).every((w) => w.length > 3 || SHORT_OK.has(w))).slice(0, 2);
 }
 function visibleCopy(f) {
@@ -3868,13 +4343,19 @@ function restoreDiscard(dir, d) {
 // what isn't committed yet? A pushed commit that imports a file you haven't committed, calls a
 // function only your uncommitted work defines, or deletes something code at HEAD still uses.
 const pushCheckCache = new Map();
+const pushShowCache = new Map(); // sha -> the commit's own lines (a commit never changes)
 async function pushCheck(git, dir, commits) {
   if (!commits.length) return new Map();
-  const head = (await git(dir, ['rev-parse', 'HEAD']).catch(() => '')).trim();
-  const status = await git(dir, ['status', '--porcelain=v1', '-uall']).catch(() => '');
+  const [headOut, status] = await Promise.all([git(dir, ['rev-parse', 'HEAD']).catch(() => ''), git(dir, ['status', '--porcelain=v1', '-uall']).catch(() => '')]);
+  const head = headOut.trim();
   const key = dir + '\0' + head + '\0' + status;
   if (pushCheckCache.has(key)) return pushCheckCache.get(key);
-  const tree = new Set((await git(dir, ['ls-tree', '-r', '--name-only', 'HEAD']).catch(() => '')).split('\n').filter(Boolean));
+  const [treeOut, diffOut, ...shows] = await Promise.all([
+    git(dir, ['ls-tree', '-r', '--name-only', 'HEAD']).catch(() => ''),
+    git(dir, ['diff', 'HEAD', '-U0', '--no-color', '--no-ext-diff']).catch(() => ''),
+    ...commits.map((c) => (pushShowCache.has(c.sha) ? null : git(dir, ['show', '--format=', '-U0', '--no-color', '--no-ext-diff', c.sha]).catch(() => ''))),
+  ]);
+  const tree = new Set(treeOut.split('\n').filter(Boolean));
   const untracked = status.split('\n').filter((l) => l.startsWith('?? ')).map((l) => l.slice(3).replace(/^"|"$/g, ''));
   const working = new Set([...tree, ...untracked]);
   // What only the uncommitted work defines.
@@ -3888,21 +4369,25 @@ async function pushCheck(git, dir, commits) {
     return out;
   };
   const strip = (l) => l.replace(/\/\*.*?\*\//g, ' ').replace(/(^|[\s;{}(),])(\/\/|#(?![{!\w])).*$/, '$1');
-  const codeName = (x) => specificName(x) && /[a-z0-9][A-Z]|[A-Za-z0-9][-_][A-Za-z0-9]/.test(x);
+  // CSS custom properties are left out: they're set in stylesheets this check doesn't read, and a
+  // missing one falls back quietly instead of breaking anything.
+  const codeName = (x) => !x.startsWith('--') && x[0] !== '~' && specificName(x) && /[a-z0-9][A-Z]|[A-Za-z0-9][-_][A-Za-z0-9]/.test(x);
   const isCode = (p) => CODE_FILE.test(p) && !/\.(html?|liquid)$/i.test(p);
-  const pending = parse(await git(dir, ['diff', 'HEAD', '-U0', '--no-color', '--no-ext-diff']).catch(() => ''));
+  const pending = parse(diffOut);
   for (const p of untracked) if (isCode(p)) { try { pending.set(p, { plus: fs.readFileSync(path.join(dir, p), 'utf8').slice(0, 60000).split('\n'), minus: [] }); } catch {} }
   const pendingDefs = new Map();
   for (const [p, d] of pending) if (isCode(p)) for (const l of d.plus) for (const x of definitionsIn(strip(l), false)) if (codeName(x)) pendingDefs.set(x, p);
   const pendingDropsUse = new Set();
   for (const [, d] of pending) for (const l of d.minus) for (const m of strip(l).matchAll(NAME_TOKEN)) pendingDropsUse.add(m[0]);
   // Each outgoing commit's own lines.
-  const per = [];
-  for (const c of commits) per.push({ sha: c.sha, files: parse(await git(dir, ['show', '--format=', '-U0', '--no-color', '--no-ext-diff', c.sha]).catch(() => '')) });
+  const per = commits.map((c, i) => {
+    if (!pushShowCache.has(c.sha)) { if (pushShowCache.size > 400) pushShowCache.clear(); pushShowCache.set(c.sha, parse(shows[i] || '')); }
+    return { sha: c.sha, files: pushShowCache.get(c.sha) };
+  });
   const ask = new Set();
   for (const { files } of per) for (const [p, d] of files) {
     if (!CODE_FILE.test(p)) continue;
-    for (const l of d.plus) for (const m of strip(l).matchAll(NAME_TOKEN)) if (pendingDefs.has(m[0])) ask.add(m[0]);
+    for (const l of d.plus) for (const m of strip(l).matchAll(NAME_TOKEN)) if (pendingDefs.has(m[0]) && codeName(m[0])) ask.add(m[0]);
     if (isCode(p)) for (const l of d.minus) for (const x of definitionsIn(strip(l), false)) if (codeName(x)) ask.add(x);
   }
   // Where each of those names stands at HEAD: defined somewhere, or only used.
@@ -3914,7 +4399,9 @@ async function pushCheck(git, dir, commits) {
     for (const line of out.split('\n')) {
       const m = line.match(/^HEAD:(.+?):(\d+):(.*)$/); if (!m || !CODE_FILE.test(m[1])) continue;
       const body = strip(m[3]), defs = new Set(definitionsIn(body, false));
-      for (const x of ask) if (new RegExp(`(^|[^\\w$-])${x.replace(/[$]/g, '\\$')}([^\\w$-]|$)`).test(body)) {
+      // One pass over the line's own words, not one regex per name (a big delete asks about hundreds).
+      const here = new Set(); for (const w of body.matchAll(/[A-Za-z_$][\w$]*/g)) if (ask.has(w[0])) here.add(w[0]);
+      for (const x of here) {
         const s = atHead.get(x) || atHead.set(x, { defined: false, usedIn: new Set() }).get(x);
         if (defs.has(x)) s.defined = true; else s.usedIn.add(m[1]);
       }
@@ -3929,19 +4416,20 @@ async function pushCheck(git, dir, commits) {
       // comment lines can quote an import as an example; only real code counts
       for (const l of d.plus) for (const spec of /^\s*(\/\/|\/\*|\*|#)/.test(l) ? [] : pushImportsIn(l)) {
         const at = pushResolve(p, spec, (x) => working.has(x)) || pushResolve(p, spec, (x) => tree.has(x));
-        if (!at) { if (!/^_includes\//.test(spec)) add({ kind: 'missing', name: spec, file: p, why: `imports ${spec}, which doesn't exist` }); continue; }
-        if (!tree.has(at)) add({ kind: 'file', name: at, file: p, why: `imports ${at}, which isn't committed yet` });
+        if (!at) { if (!/^_includes\//.test(spec)) add({ kind: 'missing', soft: true, name: spec, file: p, why: `imports ${spec}, which isn’t in the repo` }); continue; }
+        if (!tree.has(at)) add({ kind: 'file', name: at, file: p, why: `imports ${at}, which isn’t committed yet` });
       }
       if (!CODE_FILE.test(p)) continue;
       for (const l of d.plus) for (const m of strip(l).matchAll(NAME_TOKEN)) {
         const x = m[0], s = atHead.get(x);
-        if (pendingDefs.has(x) && s && !s.defined && s.usedIn.size) add({ kind: 'name', name: x, file: pendingDefs.get(x), why: `uses ${x}, which only your uncommitted ${pendingDefs.get(x)} adds` });
+        if (pendingDefs.has(x) && codeName(x) && s && !s.defined && s.usedIn.size) add({ kind: 'name', name: x, file: pendingDefs.get(x), why: `uses ${x}, which only your uncommitted ${pendingDefs.get(x)} adds` });
       }
       if (isCode(p)) for (const l of d.minus) for (const x of definitionsIn(strip(l), false)) {
         const s = atHead.get(x);
         if (!codeName(x) || !s || s.defined || !s.usedIn.size) continue;
         const where = [...s.usedIn][0];
-        add({ kind: 'removed', name: x, file: where, why: pendingDropsUse.has(x) ? `removes ${x}; the change that stops ${where} using it isn't committed yet` : `removes ${x}, but ${where} still uses it` });
+        // Only a fix waiting in your uncommitted work makes this about pushing; otherwise it's a heads-up.
+        add(pendingDropsUse.has(x) ? { kind: 'removed', name: x, file: where, why: `removes ${x}; the change that stops ${where} using it isn’t committed yet` } : { kind: 'removed', soft: true, name: x, file: where, why: `removes ${x}, but ${where} still uses it` });
       }
     }
     const viaFile = new Set(issues.filter((o) => o.kind === 'file').map((o) => o.name));
@@ -3968,7 +4456,8 @@ async function outgoingCommits(git, dir, undoSha) {
   const base = upstream ? (await git(dir, ['rev-parse', '@{u}']).catch(() => '')).trim() : '';
   // Safe to push: each commit is checked against what the push leaves behind.
   const risks = await pushCheck(git, dir, commits).catch(() => new Map());
-  for (const c of commits) { const r = risks.get(c.sha); c.safe = !r; if (r) c.risks = r; }
+  // Not safe only when the push leaves out something you have here; anything else is a heads-up.
+  for (const c of commits) { const r = risks.get(c.sha); c.safe = !r || r.every((x) => x.soft); if (r) c.risks = [...r].sort((a, b) => !!a.soft - !!b.soft); }
   return { remote: true, upstream, base, commits, safe: commits.every((c) => c.safe) };
 }
 
@@ -4070,6 +4559,27 @@ export function commitRoutes({ git, makeAreaFn, repoDir, listRepos, onCommitted,
           canUndoDiscard: lastDiscard.has(name),
           verbs: hist.verbs, tense: hist.tense,
         }), true;
+      }
+      if (sub === '/needs' && req.method === 'POST') {
+        // Safe to push, worked out again for the commits as they are now: after you move files or
+        // chunks between cards, or come back to a plan you left, the sorter's own answer is out of date.
+        const body = await readJson(req);
+        const groups = Array.isArray(body.groups) ? body.groups : [];
+        const input = await readChanges(git, dir, makeAreaFn(dir));
+        const units = [], groupOf = [];
+        const owner = (p, hunk) => groups.findIndex((g) => (g.files || []).includes(p) && (!g.hunks?.[p] || hunk == null || g.hunks[p].includes(hunk)));
+        for (const f of input) {
+          const split = groups.some((g) => g.hunks?.[f.path]) && f.hunks?.length;
+          if (!split) { const k = owner(f.path); if (k >= 0) { units.push(f); groupOf.push(k); } continue; }
+          for (const h of f.hunks) { const k = owner(f.path, h.id); if (k < 0) continue; units.push({ ...f, unitOf: f.path, hunk: h.id, diff: h.head + '\n' + (h.all || h.lines).join('\n'), add: h.add, del: h.del, hunks: undefined }); groupOf.push(k); }
+        }
+        const out = groups.map((g) => ({ id: g.id, safe: true, needs: [] }));
+        for (const [key, whys] of pushNeeds(units, groupOf)) {
+          const [a, b] = key.split('>').map(Number);
+          out[a].safe = false;
+          out[a].needs.push({ id: groups[b].id, title: groups[b].title || '', why: [...whys].slice(0, 3) });
+        }
+        return ok({ groups: out }), true;
       }
       if (sub === '/outgoing' && req.method === 'GET') {
         // Just what the push panel needs, so it can follow you to every view of a repo.
