@@ -98,7 +98,27 @@ async function guardedInstall(folders) {
     console.log(`\n  ${c.amber('●')} staged is already running in another Terminal window.\n    Stop it there with Ctrl+C, then run this again.\n`);
     process.exit(1);
   }
+  if (fromNpx()) return installFromNpx(folders);
   install(folders);
+}
+
+// npx runs staged from a temporary cache that npm may clear, so a copy that starts at login
+// needs a lasting one: install staged-app globally with npm, then let that copy set itself up.
+const fromNpx = () => HERE.split(path.sep).includes('_npx');
+function installFromNpx(folders) {
+  const version = JSON.parse(fs.readFileSync(path.join(HERE, 'package.json'), 'utf8')).version;
+  const win = process.platform === 'win32';
+  const npmCmd = win ? 'npm.cmd' : 'npm';
+  console.log(`  To keep it running, staged needs a copy that stays put.\n  ${c.muted(`Installing it with: npm install --global staged-app@${version}`)}\n`);
+  try {
+    execFileSync(npmCmd, ['install', '--global', `staged-app@${version}`], { stdio: 'inherit', shell: win });
+    const root = execFileSync(npmCmd, ['root', '--global'], { encoding: 'utf8', shell: win }).trim();
+    const kid = spawn(process.execPath, [path.join(root, 'staged-app', 'server.mjs'), '--install', ...folders], { stdio: 'inherit' });
+    kid.on('exit', (code) => process.exit(code || 0));
+  } catch {
+    console.log(`\n  ${c.amber('●')} npm couldn't install it globally. Run ${c.green('npm install --global staged-app')} yourself,\n    then ${c.green('staged --install')}. Or pick "Just for now" to run it from here.\n`);
+    process.exit(1);
+  }
 }
 
 // ---------- keep the server running, restart on code changes ----------

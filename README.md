@@ -133,7 +133,20 @@ Images use [sharp](https://sharp.pixelplumbing.com), which installs once into st
 
 ## Get started
 
-You need [Node 18+](https://nodejs.org) and git. Nothing else to install up front.
+You need [Node 18+](https://nodejs.org) and git. Then run:
+
+```sh
+npx staged-app
+```
+
+That's the whole install. The package is [staged-app on npm](https://www.npmjs.com/package/staged-app), built and signed on GitHub Actions from this repo (npm provenance), so npm shows the exact commit it came from. staged asks how you want to run it:
+
+- **Keep it running** (recommended): in the background and at every login. staged installs a lasting copy with `npm install --global staged-app` first. On a Mac it shows up as **staged** in System Settings › General › Login Items. On Linux it's a systemd user service, and on Windows it's in your Startup folder.
+- **Just for now**: in that terminal window. Press `o` to open it, `r` to restart and `q` to quit.
+
+staged lives at http://localhost:4321. Run `staged` (or `npx staged-app`) again any time to open it, stop it or switch modes. To remove the background copy: `staged --uninstall`, then `npm uninstall --global staged-app`.
+
+**From source.** To read the code first, or to send a pull request:
 
 ```sh
 git clone --branch v1.2.0 https://github.com/Vyshnav2255/staged.git
@@ -141,12 +154,7 @@ cd staged
 npm start
 ```
 
-This clones the latest release. staged updates itself from there, so you never clone again. It asks how you want to run it:
-
-- **Keep it running** (recommended): in the background and at every login. On a Mac it shows up as **staged** in System Settings › General › Login Items. On Linux it's a systemd user service, and on Windows it's in your Startup folder.
-- **Just for now**: in that terminal window. Press `o` to open it, `r` to restart and `q` to quit.
-
-staged lives at http://localhost:4321. Run `npm start` again any time to open it, stop it or switch modes. To remove the background copy: `npm run remove`. If you move staged's folder, run `npm run setup` once in the new place.
+A git clone updates itself from release tags. Use `npm run remove` to stop its background copy, and `npm run setup` once if you move its folder.
 
 Use your browser's **Install app** (Chrome, Edge, Arc) or **File › Add to Dock** (Safari) to give it its own window and icon.
 
@@ -162,7 +170,7 @@ To change that, open **Settings › Repos**:
 - **Remove** a folder or repo you added.
 - **Untick** a repo to hide it everywhere. Nothing in the repo is touched.
 
-You can also pass folders when starting it: `npm start -- ~/work ~/side-projects`.
+You can also pass folders when starting it: `staged ~/work ~/side-projects` (or `npm start -- ~/work ~/side-projects` in a clone).
 
 ### Naming your own features
 
@@ -186,11 +194,11 @@ Rules are checked in order. Files that match none fall back to the guess.
 
 staged updates itself. When a new version is out, a card in the sidebar says so. Press **Update now**, and staged restarts in place in a few seconds, on the page you were on. You can also check from `⌘K`.
 
-This works when you installed with `git clone`. If you changed staged's own files, commit or undo those first.
+With a global npm install, Update now runs `npm install --global staged-app@latest` for you. Running it through `npx`? Quit and run `npx staged-app@latest`. With a `git clone`, it fast-forwards to the new tag; if you changed staged's own files, commit or undo those first.
 
 ### Shipping a version (maintainers)
 
-Run `npm run release` (or `npm run release -- 1.1.0`). It bumps `package.json`, commits, tags and pushes. Then publish it as a GitHub Release, from staged's **Releases** screen (*New release*) or on GitHub. Only published releases reach people, a tag on its own doesn't.
+Run `npm run release` (or `npm run release -- 1.1.0`). It bumps `package.json`, commits, tags and pushes. Then publish it as a GitHub Release, from staged's **Releases** screen (*New release*) or on GitHub. Only published releases reach people, a tag on its own doesn't. Publishing the release also runs the npm workflow, which publishes `staged-app` with provenance.
 
 ---
 

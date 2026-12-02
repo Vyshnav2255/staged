@@ -1,8 +1,14 @@
 // Updates staged from inside the app. A release is a git tag like v0.3.0 on the repo staged was
 // cloned from. staged checks for new tags now and then, shows what's new, and on "Update"
 // fast-forwards its own folder to the tag. The supervisor then restarts it and the page reloads.
+// Installed from npm (npx staged-app or npm i -g staged-app) it asks the npm registry instead:
+// a global install updates itself with npm, an npx run says how to start the new version.
 import fs from 'node:fs';
 import path from 'node:path';
+import { execFile } from 'node:child_process';
+
+const NPM_NAME = 'staged-app';
+const npm = (args) => new Promise((res, rej) => execFile(process.platform === 'win32' ? 'npm.cmd' : 'npm', args, { shell: process.platform === 'win32', timeout: 5 * 60 * 1000 }, (e, out, err) => (e ? rej(new Error(String(err || e.message).trim().split('\n').pop())) : res(out))));
 
 const EVERY = 6 * 60 * 60 * 1000; // look for a new release every 6 hours
 const semver = (t) => { const m = String(t).match(/^v?(\d+)\.(\d+)\.(\d+)$/); return m ? [+m[1], +m[2], +m[3]] : null; };
@@ -26,11 +32,32 @@ const pkgVersion = () => { try { return JSON.parse(fs.readFileSync(path.join(dir
   const readTagNow = async () => { tagNow = (await git(dir, ['describe', '--tags', '--abbrev=0']).catch(() => '')).trim(); };
   let state = { current: versionNow(), latest: null, checkedAt: 0, error: '', busy: false };
   const isRepo = fs.existsSync(path.join(dir, '.git'));
+  const pkg = (() => { try { return JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')); } catch { return {}; } })();
+  const viaNpm = !isRepo && pkg.name === NPM_NAME;
+  const viaNpx = viaNpm && dir.split(path.sep).includes('_npx');
+  const ghRepo = String(pkg.repository?.url || pkg.repository || '').match(/github\.com[:/]([^/]+)\/(.+?)(\.git)?$/);
+
+  // npm installs: the newest version on the registry, with its GitHub release note.
+  async function checkNpm() {
+    try {
+      const r = await fetch(`https://registry.npmjs.org/${NPM_NAME}/latest`, { headers: { accept: 'application/json', 'user-agent': 'staged' }, signal: AbortSignal.timeout(5000) });
+      if (!r.ok) throw new Error(String(r.status));
+      const { version } = await r.json();
+      state.error = '';
+      state.current = pkgVersion();
+      const a = semver(version), b = semver(state.current) || [0, 0, 0];
+      if (!a || !newer(a, b)) { state.latest = null; return state; }
+      const gh = ghRepo ? await releaseNote(ghRepo[1], ghRepo[2], `v${version}`) : null;
+      state.latest = { tag: `v${version}`, version, date: '', url: gh?.url || '', note: gh ? [gh.title, gh.body].filter(Boolean).join('\n\n') : '', groups: [], count: 0 };
+    } catch { state.error = 'offline'; }
+    return state;
+  }
 
   async function check(force = false) {
-    if (!isRepo || state.busy) return state;
+    if ((!isRepo && !viaNpm) || state.busy) return state;
     if (!force && Date.now() - state.checkedAt < EVERY) return state;
     state.checkedAt = Date.now();
+    if (viaNpm) return checkNpm();
     try {
       await git(dir, ['fetch', '--tags', '--quiet', '--no-recurse-submodules', 'origin']);
       state.error = '';
@@ -53,7 +80,12 @@ const pkgVersion = () => { try { return JSON.parse(fs.readFileSync(path.join(dir
       const remote = (await git(dir, ['remote', 'get-url', 'origin'])).trim();
       const m = remote.match(/github\.com[:/]([^/]+)\/(.+?)(\.git)?$/);
       if (!m) return null;
-      const r = await fetch(`https://api.github.com/repos/${m[1]}/${m[2]}/releases/tags/${encodeURIComponent(tag)}`, { headers: { accept: 'application/vnd.github+json', 'user-agent': 'staged' }, signal: AbortSignal.timeout(5000) });
+      return await releaseNote(m[1], m[2], tag);
+    } catch { return null; }
+  }
+  async function releaseNote(owner, repo, tag) {
+    try {
+      const r = await fetch(`https://api.github.com/repos/${owner}/${repo}/releases/tags/${encodeURIComponent(tag)}`, { headers: { accept: 'application/vnd.github+json', 'user-agent': 'staged' }, signal: AbortSignal.timeout(5000) });
       if (!r.ok) return null;
       const j = await r.json();
       return { title: j.name && j.name !== tag ? j.name : '', body: String(j.body || '').replace(/\r/g, '').trim(), url: j.html_url };
@@ -79,6 +111,8 @@ const pkgVersion = () => { try { return JSON.parse(fs.readFileSync(path.join(dir
 
   // Can staged update itself safely? Only if its folder is a clean git clone it can fast-forward.
   async function blocker(tag) {
+    if (viaNpx) return `You're running staged through npx. Quit it (Ctrl+C) and run npx staged-app@latest to start ${tag}.`;
+    if (viaNpm) return '';
     if (!isRepo) return 'staged was not installed with git clone, so it cannot update itself. Download the new version from the repo page instead.';
     const dirty = (await git(dir, ['status', '--porcelain', '--untracked-files=no']).catch(() => '')).trim();
     if (dirty) return "staged's own files have changes that aren't committed. Commit or undo them, then update.";
@@ -93,6 +127,18 @@ const pkgVersion = () => { try { return JSON.parse(fs.readFileSync(path.join(dir
     const why = await blocker(latest.tag);
     if (why) throw new Error(why);
     state.busy = true;
+    if (viaNpm) {
+      try {
+        await npm(['install', '--global', `${NPM_NAME}@${latest.version}`]);
+        const from = state.current;
+        state.current = latest.version;
+        state.latest = null;
+        onUpdated?.({ from, to: state.current, changed: ['server.mjs'] });
+        return { from, to: state.current, changed: 1 };
+      } catch (e) {
+        throw new Error(`npm couldn't update staged: ${e.message}. Run npm i -g ${NPM_NAME}@latest yourself.`);
+      } finally { state.busy = false; }
+    }
     try {
       const before = (await git(dir, ['rev-parse', 'HEAD'])).trim();
       await git(dir, ['merge', '--ff-only', '--quiet', latest.tag]);
@@ -118,7 +164,7 @@ const pkgVersion = () => { try { return JSON.parse(fs.readFileSync(path.join(dir
       if (url.pathname === '/api/update' && req.method === 'GET') {
         await check(url.searchParams.has('now'));
         const why = state.latest ? await blocker(state.latest.tag) : '';
-        sendJson(res, 200, JSON.stringify({ current: state.current, latest: state.latest, blocked: why, offline: state.error === 'offline', canSelfUpdate: isRepo }));
+        sendJson(res, 200, JSON.stringify({ current: state.current, latest: state.latest, blocked: why, offline: state.error === 'offline', canSelfUpdate: isRepo || (viaNpm && !viaNpx) }));
         return true;
       }
       if (url.pathname === '/api/update' && req.method === 'POST') {
