@@ -218,23 +218,28 @@ function isoWeek(t) {
   return 1 + Math.round(((d - w1) / DAY - 3 + ((w1.getDay() + 6) % 7)) / 7);
 }
 
-// Up to three cards share the full width; more wrap into columns.
-const grid = (n) => `hv-cards${n <= 3 ? ` is-${n}` : ''}`;
+// How long a command has been up. It ticks in place, so the page itself is never redrawn for it.
+const upFor = (t) => { const s = Math.max(0, Math.round((Date.now() - t) / 1000)); return s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m` : `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m`; };
+function tickUp() {
+  const els = host?.querySelectorAll('[data-up]') || [];
+  for (const el of els) el.textContent = 'up ' + upFor(+el.dataset.up);
+  clearInterval(upTick); upTick = null;
+  if (els.length) upTick = setInterval(() => { if (!host?.isConnected || host.hidden) { clearInterval(upTick); upTick = null; return; } for (const el of host.querySelectorAll('[data-up]')) el.textContent = 'up ' + upFor(+el.dataset.up); }, 1000);
+}
 
 // What's running right now across every repo (a dev server, a build), each with its page and a stop.
 function runningNow() {
   const jobs = runningAll();
   if (!jobs.length) return '';
-  const up = (t) => { const s = Math.max(0, Math.round((Date.now() - t) / 1000)); return s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m` : `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m`; };
-  const card = (j) => `<div class="hv-card hv-run">
-      <div class="hv-card-h"><span class="hv-live" aria-hidden="true"></span><button class="hv-wname" data-run-repo="${esc(j.repo)}" title="Open ${esc(j.repo)}'s commands">${esc(j.repo)}</button><span class="hv-wage mono">up ${up(j.at)}</span></div>
+  const card = (j) => `<div class="hv-card hv-run" data-job="${esc(j.repo + '|' + j.id)}">
+      <div class="hv-card-h"><span class="hv-live" aria-hidden="true"></span><button class="hv-wname" data-run-repo="${esc(j.repo)}" title="Open ${esc(j.repo)}'s commands">${esc(j.repo)}</button><span class="hv-wage mono" data-up="${j.at}"></span></div>
       <div class="hv-run-what"><b>${esc(j.label)}${j.external ? ' <small class="muted" title="Started outside staged: in a Terminal, or before staged restarted">· outside staged</small>' : ''}</b><code class="mono" title="${esc(j.cmd)}">${esc(j.cmd)}</code></div>
       <div class="hv-card-f">
         ${j.url ? `<button class="text-btn bordered sm" data-run-open="${esc(j.repo)}" data-id="${esc(j.id)}" title="Open ${esc(j.url)}">${icon('LinkSquare02', 13)}${esc(j.url.replace(/^https?:\/\//, '').replace(/\/$/, ''))}</button>` : `<span class="muted hv-boot">${j.kind === 'serve' ? 'Starting…' : 'Running…'}</span>`}
         <button class="text-btn sm hv-stop" data-run-stop="${esc(j.repo)}" data-id="${esc(j.id)}" title="Stop ${esc(j.label)}">${icon('Stop', 12)}Stop</button>
       </div>
     </div>`;
-  return `<div class="home-head"><h3 class="h-sub">Running now</h3><span class="hx-count">${plural(jobs.length, 'command')}</span></div><div class="${grid(jobs.length)}">${jobs.map(card).join('')}</div>`;
+  return `<div class="home-head"><h3 class="h-sub">Running now</h3><span class="hx-count">${plural(jobs.length, 'command')}</span></div><div class="hv-cards is-1">${jobs.map(card).join('')}</div>`;
 }
 
 const waitList = () => (data?.repos || []).filter((r) => r.dirty || r.ahead || r.behind)
@@ -257,32 +262,107 @@ function draw() {
   // The tick draws itself only when the last thing waiting was just cleared, not on every visit.
   if (count === 0 && shownCount > 0) clearIsNew = true; else if (count !== 0) clearIsNew = false;
   if (count >= 0) shownCount = count;
-  const html = `<div class="hx"><div class="hx-main">${activityPanel(a)}${waiting()}${runningNow()}</div><aside class="hx-side">${side(a)}</aside></div>`;
+  const next = { act: activityPanel(a), wait: waiting(), stmt: side(a), run: runningNow() };
   headline();
-  // Only touch the page when something changed, so nothing shifts or flickers on a refresh.
-  if (html === painted && host.firstElementChild) return;
-  const before = new Map([...host.querySelectorAll('.hx-repo[data-repo]')].map((el) => [el.dataset.repo, el]));
-  const keep = new Set([...html.matchAll(/class="hx-repo[^"]*" data-repo="([^"]*)"/g)].map((m) => m[1]));
-  const gone = [...before].filter(([k]) => !keep.has(k)).map(([, el]) => el);
-  const paint = () => {
-    const rects = new Map([...host.querySelectorAll('.hx-repo[data-repo]')].map((el) => [el.dataset.repo, el.getBoundingClientRect()]));
-    painted = html;
-    host.innerHTML = html;
-    if (reducedMotion() || !before.size) return;
-    // FLIP: cards that stay glide to their new place; new ones fade up.
-    for (const el of host.querySelectorAll('.hx-repo[data-repo]')) {
-      const r0 = rects.get(el.dataset.repo);
-      if (!r0) { animate(el, { opacity: [0, 1], y: [6, 0] }, RISE); continue; }
-      const r1 = el.getBoundingClientRect();
-      const dx = r0.left - r1.left, dy = r0.top - r1.top;
-      if (dx || dy) animate(el, { x: [dx, 0], y: [dy, 0] }, GLIDE);
-    }
-  };
-  if (!gone.length || reducedMotion()) return paint();
-  // A repo that was just cleared folds away first, then the rest slide into its place.
+  if (!host.querySelector('.hx')) { host.innerHTML = SHELL; painted = {}; }
+  const first = !painted.wait && !painted.act;
+  const calm = reducedMotion() || first;
+  const jobs = [];
+  for (const k of ['act', 'stmt']) if (next[k] !== painted[k]) { part(k).innerHTML = next[k]; painted[k] = next[k]; }
+  if (next.wait !== painted.wait) jobs.push(paintWait(next.wait, calm));
+  if (next.run !== painted.run) jobs.push(paintRun(next.run, calm));
+  tickUp();
+  if (!jobs.length) return;
   busy = true;
-  Promise.all(gone.map((el) => Promise.resolve(animate(el, { opacity: 0, scale: 0.96 }, { duration: 0.16, ease: 'easeIn' })).catch(() => {})))
-    .then(() => { busy = false; paint(); if (again) { again = false; draw(); } });
+  Promise.all(jobs).then(() => { busy = false; if (again) { again = false; draw(); } });
+}
+
+const exitTo = (el) => el.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(.98)' }], { duration: MS.exit, easing: EASE.exit, fill: 'forwards' }).finished.catch(() => {});
+// Shut a block's height (and the space around it) so everything below rises with it, in layout.
+function shut(el) {
+  const st = getComputedStyle(el);
+  el.style.overflow = 'hidden';
+  return el.animate([{ height: el.offsetHeight + 'px', paddingTop: st.paddingTop, paddingBottom: st.paddingBottom, marginTop: st.marginTop, marginBottom: st.marginBottom },
+    { height: '0px', paddingTop: '0px', paddingBottom: '0px', marginTop: '0px', marginBottom: '0px', borderTopWidth: '0px' }], { duration: MS.smooth, easing: EASE.smooth, fill: 'forwards' }).finished.catch(() => {});
+}
+// Grow or shrink a block from the height it had to the height it has now.
+function resize(el, h0) {
+  const h1 = el.offsetHeight;
+  if (Math.abs(h1 - h0) < 1) return null;
+  el.style.overflow = 'hidden';
+  const an = el.animate([{ height: h0 + 'px' }, { height: h1 + 'px' }], { duration: MS.smooth, easing: EASE.smooth });
+  return an.finished.then(() => { el.style.overflow = ''; }, () => { el.style.overflow = ''; });
+}
+const fadeIn = (els, delay = 0) => { for (const el of els) el.animate([{ opacity: 0, transform: 'translateY(4px)' }, { opacity: 1, transform: 'none' }], { duration: MS.smooth, easing: EASE.smooth, delay, fill: 'backwards' }); };
+
+// Waiting on you: cleared repos leave first (fade, then their space closes), then the ledger is redrawn.
+// Repos that stay keep their place: a block whose content changed grows or shrinks to fit, and if the
+// order changed they glide to their new place.
+async function paintWait(html, calm) {
+  const el = part('wait');
+  const before = keyed(el, '.hx-repo[data-repo]', 'data-repo');
+  const keep = new Set([...html.matchAll(/class="hx-repo[^"]*" data-repo="([^"]*)"/g)].map((m) => m[1]));
+  const fold = foldNext; foldNext = null;
+  if (!calm) {
+    const gone = [...before].filter(([k]) => !keep.has(k)).map(([, b]) => b);
+    if (gone.length && keep.size) { await Promise.all(gone.map(exitTo)); await Promise.all(gone.map(shut)); }
+    else if (gone.length || !html) await Promise.all([...el.children].map(exitTo)); // the whole list is leaving
+    // closing a fold: the block shrinks first, its lines fading, then the summary takes their place
+    if (fold && before.get(fold) && keep.has(fold) && folded.has(fold)) {
+      const b = before.get(fold), body = [...b.children].slice(1);
+      body.forEach(exitTo);
+      const ic = b.querySelector('.hx-fold .ic');
+      ic?.animate([{ transform: 'rotate(90deg)' }, { transform: 'none' }], { duration: MS.quick, easing: EASE.quick, fill: 'forwards' });
+      const h0 = b.offsetHeight, hd = b.firstElementChild.offsetHeight;
+      b.style.overflow = 'hidden';
+      // a shut block is the header plus 12px above and below (see .hx-repo.is-shut)
+      await b.animate([{ height: h0 + 'px' }, { height: hd + 24 + 'px', paddingTop: '12px', paddingBottom: '12px' }], { duration: MS.smooth, easing: EASE.smooth, fill: 'forwards' }).finished.catch(() => {});
+    }
+  }
+  const order0 = [...before.keys()].filter((k) => keep.has(k));
+  const rects = new Map([...before].filter(([k]) => keep.has(k)).map(([k, b]) => [k, { top: b.getBoundingClientRect().top, h: b.offsetHeight, lines: !!b.querySelector('.hx-lines:not(.sk-lines)') }]));
+  el.innerHTML = html; painted.wait = html;
+  if (calm) return;
+  const after = keyed(el, '.hx-repo[data-repo]', 'data-repo');
+  const order1 = [...after.keys()].filter((k) => rects.has(k));
+  const sameOrder = order0.join('\n') === order1.join('\n');
+  const moves = [];
+  for (const [k, b] of after) {
+    const r = rects.get(k);
+    if (!r) { if (before.size) animate(b, { opacity: [0, 1], y: [6, 0] }, RISE); continue; }
+    if (k === fold && !folded.has(k)) {
+      // opening a fold: the block grows to fit and its lines fade in under the header
+      b.querySelector('.hx-fold .ic')?.animate([{ transform: 'none' }, { transform: 'rotate(90deg)' }], { duration: MS.quick, easing: EASE.quick });
+      moves.push(resize(b, r.h)); fadeIn([...b.children].slice(1), 40);
+      continue;
+    }
+    if (k === fold) { b.querySelector('.hx-sum') && fadeIn([b.querySelector('.hx-sum')]); continue; }
+    if (sameOrder) {
+      // same order: grow or shrink in place (the blocks below follow in layout, no double move)
+      moves.push(resize(b, r.h));
+      if (!r.lines && b.querySelector('.hx-lines')) fadeIn([b.querySelector('.hx-lines')], 60);
+    } else {
+      const dy = r.top - b.getBoundingClientRect().top;
+      if (Math.abs(dy) > 0.5) animate(b, { y: [dy, 0] }, GLIDE);
+    }
+  }
+  if (!before.size && html) fadeIn([...el.children]);
+  await Promise.all(moves.filter(Boolean));
+}
+
+// Running now: a command that stops fades out, a new one rises in, the rest stay put.
+async function paintRun(html, calm) {
+  const el = part('run');
+  const before = keyed(el, '[data-job]', 'data-job');
+  const keep = new Set([...html.matchAll(/data-job="([^"]*)"/g)].map((m) => m[1]));
+  if (!calm) {
+    const gone = [...before].filter(([k]) => !keep.has(k)).map(([, b]) => b);
+    if (gone.length) { await Promise.all((keep.size ? gone : [...el.children]).map(exitTo)); if (keep.size) await Promise.all(gone.map(shut)); }
+  }
+  el.innerHTML = html; painted.run = html;
+  if (calm) return;
+  const fresh = [...keyed(el, '[data-job]', 'data-job')].filter(([k]) => !before.has(k)).map(([, b]) => b);
+  if (fresh.length) fadeIn(before.size ? fresh : [...el.children]);
 }
 
 async function pull(name, btn) {
