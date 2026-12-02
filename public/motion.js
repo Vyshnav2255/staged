@@ -168,9 +168,14 @@ export function initFluidHover(root) {
     const frame = list.getBoundingClientRect();
     const x = box.left - frame.left + list.scrollLeft;
     const y = box.top - frame.top + list.scrollTop;
+    // A highlight that was just drawn (the list re-renders on every click) or was hidden lands in place
+    // instead of gliding in from the top corner; it only glides between rows once it's showing.
+    const jump = !highlight.dataset.placed || !list.classList.contains('has-fluid-hover');
+    if (jump) highlight.style.transition = 'opacity var(--motion-fast-duration) ease';
     highlight.style.width = `${box.width}px`;
     highlight.style.height = `${box.height}px`;
     highlight.style.transform = `translate3d(${x}px, ${y}px, 0)`;
+    if (jump) { highlight.dataset.placed = '1'; void highlight.offsetWidth; highlight.style.transition = ''; }
     list.dataset.fluidHoverActiveIndex = String([...list.querySelectorAll('.repo[data-repo]:not([hidden]), .repo[data-home]')].indexOf(item));
     list.classList.add('has-fluid-hover');
   };
