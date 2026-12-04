@@ -2017,19 +2017,6 @@ svg.mix, svg.group-mix { border-radius: 2px; overflow: hidden; }
 .md-dock .md-read:has(.sv-scale) { align-items: stretch; gap: 12px; margin: 6px 0 14px; }
 .sv-scale { --led: #ef4444; position: relative; width: 100%; }
 .sv-scale.is-done { --led: var(--logo-1); }
-.sc-top { position: relative; height: 60px; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; }
-.sc-load { position: relative; width: 84px; height: 44px; }
-.sc-ghost { position: absolute; inset: 0; border: 1.5px dashed color-mix(in srgb, var(--logo-1) 55%, #3f6212); border-bottom: 0; border-radius: 6px 6px 0 0;
-  background: var(--stripe), var(--logo-1); }
-.sc-box { position: absolute; left: 50%; bottom: 0; width: 84px; height: 44px; margin-left: -42px; border-radius: 5px 5px 1px 1px; transform-origin: 50% 100%; transform: scale(var(--k, 1));
-  background: linear-gradient(rgb(255 255 255 / .1), transparent 40%), var(--stripe), #1c1917 !important;
-  box-shadow: 0 0 0 2px var(--surface), inset 0 1px 0 rgb(255 255 255 / .18); }
-.sc-plate { display: block; width: 220px; height: 7px; border-radius: 4px 4px 2px 2px; position: relative; z-index: 1;
-  background: linear-gradient(#ffffff, #e7e5e4 45%, #d6d3d1); box-shadow: inset 0 0 0 .5px #d6d3d1, inset 0 1px 0 #fff, 0 2px 3px rgb(0 0 0 / .1); }
-.sc-neck { display: block; width: 40px; height: 8px; background: linear-gradient(90deg, #d6d3d1, #e7e5e4 45%, #d6d3d1); transform-origin: 50% 100%; box-shadow: inset 0 2px 2px -1px rgb(0 0 0 / .18); }
-/* idle: the full load presses the plate down a little */
-.sv-scale.is-idle .sc-load, .sv-scale.is-idle .sc-plate, .sv-scale.is-busy .sc-load, .sv-scale.is-busy .sc-plate { transform: translateY(3px); }
-.sv-scale.is-idle .sc-neck, .sv-scale.is-busy .sc-neck { transform: scaleY(.55); }
 .sc-body { position: relative; z-index: 1; display: flex; align-items: center; gap: 12px; padding: 10px; border-radius: 16px 16px 18px 18px;
   background: linear-gradient(#f5f5f4, #e7e5e4 70%, #d6d3d1);
   box-shadow: 0 0 0 .5px rgb(0 0 0 / .12), inset 0 1px 0 #fff, inset 0 -2px 0 rgb(0 0 0 / .05), 0 6px 14px -6px rgb(0 0 0 / .22), 0 2px 3px rgb(0 0 0 / .06); }
@@ -2053,15 +2040,10 @@ svg.mix, svg.group-mix { border-radius: 2px; overflow: hidden; }
 .sc-side { display: flex; flex-direction: column; align-items: flex-start; flex: none; width: 66px; font-size: 9.5px; line-height: 12px; letter-spacing: .12em; text-transform: uppercase; color: #78716c; }
 .sc-side b { font-size: 16px; line-height: 20px; font-weight: 500; letter-spacing: -.02em; color: #0c0a09; text-transform: none; white-space: nowrap; }
 .sc-side b.is-saved { background: linear-gradient(transparent 58%, color-mix(in srgb, var(--logo-1) 75%, transparent) 58%); }
-/* the run is over: the plate springs up past rest, dips and settles, and the display flickers from red to green
-   (a negative delay keeps it in step across redraws) */
-.sv-scale.is-fresh .sc-load, .sv-scale.is-fresh .sc-plate { animation: sc-lift 1.9s linear var(--age, 0ms) both; }
-.sv-scale.is-fresh .sc-neck { animation: sc-neck 1.9s linear var(--age, 0ms) both; }
+/* the run is over: the display flickers from red to green (a negative delay keeps it in step across redraws) */
 .sv-scale.is-fresh { animation: sc-turn 1.9s linear var(--age, 0ms) both; }
 @property --led { syntax: '<color>'; inherits: true; initial-value: #ef4444; }
 @keyframes sc-turn { 0%, 44% { --led: #ef4444; } 47% { --led: #431407; } 50% { --led: var(--logo-1); } 53% { --led: #1a2e05; } 57%, 100% { --led: var(--logo-1); } }
-@keyframes sc-lift { 0% { transform: translateY(3px); animation-timing-function: cubic-bezier(.6, 0, .2, 1); } 50% { transform: translateY(.6px); animation-timing-function: ease-out; } 66% { transform: translateY(-2.2px); animation-timing-function: ease-in-out; } 82% { transform: translateY(.8px); animation-timing-function: ease-in-out; } 100% { transform: none; } }
-@keyframes sc-neck { 0% { transform: scaleY(.55); animation-timing-function: cubic-bezier(.6, 0, .2, 1); } 50% { transform: scaleY(.92); } 66% { transform: scaleY(1.3); } 82% { transform: scaleY(.9); } 100% { transform: none; } }
 @media (prefers-reduced-motion: reduce) { .sv-scale.is-fresh, .sv-scale.is-fresh * { animation: none !important; } }
 .main:not(.is-week) .stats { display: none !important; }
 

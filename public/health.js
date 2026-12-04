@@ -165,7 +165,7 @@ function listRows() {
   const files = sh.last?.files || [];
   const taken = new Set(files.flatMap((f) => [f.path, f.newPath].filter(Boolean)));
   for (const f of files) out.push({ path: f.newPath || f.path, was: f.path, kind: isVideo({ path: f.path, kind: /\.(mp4|m4v|mov|webm)$/i.test(f.path) ? 'video' : '' }) ? 'video' : '', bytes: f.before, issues: [], result: f });
-  for (const i of st.images || []) if (i.issues.length && !taken.has(i.path)) {
+  for (const i of st.images || []) if ((i.issues.length || sh.done.get(i.path)?.skipped) && !taken.has(i.path)) {
     const res = sh.done.get(i.path) || null;
     out.push(res?.newPath && res.after != null ? { ...i, path: res.newPath, was: i.path, result: res } : { ...i, result: res });
   }
@@ -272,12 +272,10 @@ function repoNow(saved) {
   return w == null ? null : Math.max(0, w - saved);
 }
 function scale({ total: was, now, state, side }) {
-  const k = was ? Math.sqrt(Math.max(now, 1) / was) : 1;
   const age = performance.now() - (sh.springAt || -1e9);
   const spring = state === 'done' && age < 1900;
   const repo = now;
-  return `<div class="sv-scale is-${state}${spring ? ' is-fresh' : ''}" style="--k:${k.toFixed(3)};--age:-${Math.round(spring ? age : 0)}ms" data-scale="${was}">
-    <div class="sc-top"><div class="sc-load">${state === 'idle' ? '' : '<i class="sc-ghost"></i>'}<i class="sc-box"></i></div><i class="sc-plate"></i><i class="sc-neck"></i></div>
+  return `<div class="sv-scale is-${state}${spring ? ' is-fresh' : ''}" style="--age:-${Math.round(spring ? age : 0)}ms" data-scale="${was}">
     <div class="sc-body">
       <span class="sc-lcd" role="img" aria-label="Images and videos weigh ${repo == null ? 'not weighed yet' : bytes(repo)}"><i class="sc-lamp"></i><span class="sc-led">${repo == null ? led(0).replace('class="sc-dots"', 'class="sc-dots is-off"') : led(repo)}</span></span>
     </div>
@@ -458,10 +456,9 @@ function runTicks() {
       if (since(k) < TICK_MS) live = true;
       if (el.dataset.fmt === 'big') el.innerHTML = big(shown(k)); else el.textContent = bytes(shown(k));
     }
-    // the scale follows the count: the parcel shrinks, the display and the saved figure run down with it
+    // the scale follows the count: the display and the saved figure run down with it
     for (const sc of mHost?.querySelectorAll('.sv-scale:not(.is-idle)[data-scale]') || []) {
       const was = +sc.dataset.scale, now = shown('__now');
-      sc.style.setProperty('--k', Math.sqrt(Math.max(now, 1) / was).toFixed(3));
       const r = now, l = sc.querySelector('.sc-led');
       if (r != null && l) l.innerHTML = led(r);
       for (const sv of mHost.querySelectorAll('[data-tick-saved]')) sv.textContent = `−${savedTxt(was - now)}`;
