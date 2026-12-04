@@ -474,14 +474,14 @@ function card(g, i) {
         ${g.review ? `<span class="cm-badge is-review" title="staged isn't sure these files belong together">Check grouping</span>` : ''}
         ${g.edited != null ? `<button class="text-btn" data-reset="${esc(g.id)}" title="Go back to the suggested message">Reset</button>` : ''}
         <button class="icon-btn sm cm-more" data-more="${esc(g.id)}" aria-haspopup="menu" title="More" aria-label="More for this commit">${icon('MoreHorizontal', 15)}</button>
-        <button class="${cs.groups.length > 1 ? 'btn-secondary' : 'btn-primary'} cm-add" data-commit="${esc(g.id)}" ${picked.length && !cs.busy ? '' : 'disabled'} title="Commit this and put it in the cart">${icon('ShoppingCartAdd01', 15)}<span>Add to cart</span></button>
+        <button class="${cs.groups.length > 1 ? 'btn-secondary' : 'btn-primary'} cm-add" data-commit="${esc(g.id)}" ${picked.length ? '' : 'disabled'} title="Commit this and put it in the cart">${icon('ShoppingCartAdd01', 15)}<span>Add to cart</span></button>
       </span>
     </header>
     ${files.length > 1 ? `<p class="cm-sub mono">${picked.length < files.length ? `${picked.length} of ${files.length} files` : `${files.length} file${files.length > 1 ? 's' : ''}`} · <span class="a">+${compact(add)}</span> <span class="d">−${compact(del)}</span></p>` : ''}
     ${g.review && g.why && !/^grouped by/i.test(g.why) ? `<p class="cm-why">${esc(g.why)}</p>` : ''}
     ${highs.length ? `<div class="cm-alert">${icon('Alert02', 14)}<span>Heads up: ${esc(highs.slice(0, 2).join('; '))}${highs.length > 2 ? ` and ${highs.length - 2} more` : ''}.</span></div>` : ''}
     ${bodyOpen ? `<div class="cm-msg"><textarea data-body="${esc(g.id)}" rows="${Math.min(8, Math.max(2, (g.body || '').split('\n').length))}" placeholder="Optional description: what changed and why">${esc(g.body || '')}</textarea></div>` : ''}
-    <div class="cm-files">${files.map((p) => fileRow(p, g)).join('')}</div>
+    <div class="cm-files">${shown.map((p) => fileRow(p, g)).join('')}${shown.length < files.length ? `<button class="cm-qmore mono" data-clearq title="Clear the search to see every file">${icon('Search01', 13)}${files.length - shown.length} more file${files.length - shown.length > 1 ? 's' : ''} in this commit</button>` : ''}</div>
   </section>`;
 }
 
@@ -490,7 +490,13 @@ const clip = (t, n) => (t.length > n ? t.slice(0, n - 1).trimEnd() + '…' : t);
 function draw() {
   remember();
   if (!host || !ctx || ctx.view !== 'commit' || ctx.repo === 'all') return paintPanel();
-  if (cs.loading && !cs.data) { host.innerHTML = '<div class="loading mono">Reading changes…</div>'; return; }
+  if (cs.loading && !cs.data) {
+    if (host.querySelector('.cm-sk')) return;
+    // the commit cards' shape, so the real cards land where these sit
+    const card = (n, w) => `<div class="cm-sk-card"><div class="cm-sk-h"><i class="sk sk-ic"></i><i class="sk sk-t" style="width:${w}%"></i><i class="sk sk-chip" style="margin-left:auto"></i><i class="sk sk-btn"></i></div>${Array.from({ length: n }, (_, i) => `<div class="cm-sk-f"><i class="sk sk-box-sm"></i><i class="sk" style="width:${[38, 30, 44][i % 3]}%"></i><i class="sk" style="width:44px;margin-left:auto"></i></div>`).join('')}</div>`;
+    host.innerHTML = `<div class="cm-sk sk-box" aria-busy="true"><i class="sk sk-t" style="width:140px;height:16px"></i><i class="sk" style="width:200px;margin:-4px 0 6px"></i>${card(2, 34)}${card(1, 28)}${card(3, 40)}</div>`;
+    return;
+  }
   if (cs.error && !cs.data) { host.innerHTML = `<div class="empty">${ART_ERROR}<h3>Couldn't read changes</h3><p>${esc(cs.error)}</p></div>`; return; }
   const d = cs.data;
   const total = d.files.length;

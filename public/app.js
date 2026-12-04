@@ -6,7 +6,7 @@ import { mountCommit, refreshCommit, setPanelRoute, openPanel, refreshCart, open
 import { mountTree } from './tree.js';
 import { bar } from './bar.js';
 import { mountKinds, openMedia } from './health.js';
-import { mountHome, homeHeadline } from './today.js';
+import { mountHome, homeHeadline, homeSkeleton } from './today.js';
 import { mountReadme } from './readme.js';
 import { mountAbout } from './about.js';
 import { mountSettings } from './settings.js';
@@ -997,8 +997,31 @@ addEventListener('focus', () => { if (state.data) { load(false); if (state.view 
 
 readHash();
 refreshRepoState();
-$('#list').innerHTML = '<div class="loading mono">Reading repos…</div>';
+bootSkeleton();
 load(false);
+
+// Before the repos are read, every part of the page shows its own shape in grey (no "Reading…" text,
+// and no flash of the wrong screen): the sidebar rows, the title, and Home or the list.
+function bootSkeleton() {
+  const row = (w) => `<div class="sk-repo sk-box" aria-hidden="true"><i class="sk" style="width:${w}%"></i><i class="sk sk-s" style="width:${w - 30}%"></i></div>`;
+  $('#repos').innerHTML = [62, 54, 70, 48, 58, 66].map(row).join('');
+  $('#title').innerHTML = '<i class="sk sk-h1 sk-box" aria-hidden="true"></i>';
+  if (isHome()) {
+    const main = document.querySelector('.main');
+    main.classList.add('is-home');
+    $('#home').hidden = false;
+    homeSkeleton($('#home'));
+    for (const x of PANE_VIEWS) { const el = document.getElementById('pane-' + x); if (el) el.hidden = true; }
+  } else $('#list').innerHTML = `<div class="sk-list sk-box" aria-busy="true">${[70, 52, 64, 46, 58].map((w) => `<div class="sk-row"><i class="sk sk-ic"></i><i class="sk" style="width:${w}%"></i><i class="sk" style="width:60px;margin-left:auto"></i></div>`).join('')}</div>`;
+}
+// When a skeleton is replaced by the real thing, the real thing fades in over it instead of popping.
+new MutationObserver((recs) => {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  for (const r of recs) {
+    if (!r.addedNodes.length || ![...r.removedNodes].some((n) => n.classList?.contains('sk-box'))) continue;
+    for (const n of r.addedNodes) if (n.nodeType === 1 && !n.classList.contains('sk-box')) n.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220, easing: 'ease-out' });
+  }
+}).observe(document.body, { childList: true, subtree: true });
 
 // ---------- live reload ----------
 // When staged's own files change (or it restarts after an update), refresh without losing your place.

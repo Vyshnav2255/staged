@@ -106,7 +106,7 @@ export function openRun(repo) {
     </div>${log(c, j, on)}`;
   };
   const body = () => {
-    if (!d) return '<p class="muted">Reading this project…</p>';
+    if (!d) return '<div class="rn-sk sk-box" aria-busy="true"><i class="sk sk-deck"></i><i class="sk sk-t" style="width:40%;margin-top:14px"></i><i class="sk" style="width:70%"></i><i class="sk" style="width:60%"></i></div>';
     const [first, ...rest] = d.commands;
     return `${first ? deck(first) : `<div class="rn-empty">${ART_NO_COMMANDS}<p>staged didn't find any commands here. Add the one you use below.</p></div>`}
       ${rest.length ? `<p class="ps-h rn-h">More commands</p><div class="rn-list">${rest.map(row).join('')}</div>` : ''}

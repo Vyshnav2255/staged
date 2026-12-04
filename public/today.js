@@ -100,7 +100,7 @@ export function homeHeadline() {
 const head = (title, count = '', extra = '') => `<div class="home-head"><h3 class="h-sub">${title}</h3>${count !== '' ? `<span class="hx-count">${count}</span>` : ''}${extra}</div>`;
 
 function waiting() {
-  if (!data) return `${head('Waiting on you')}<div class="hx-panel"><div class="hx-repo is-skel"></div><div class="hx-repo is-skel"></div></div>`;
+  if (!data) return waitSkeleton();
   if (data.error) {
     return `${head('Waiting on you')}<div class="home-clear is-error">${icon('Alert02', 16)}<span>Couldn't read your repos, so this can't say what's waiting.</span><button class="text-btn bordered sm" data-retry>${icon('Refresh', 13)}Try again</button></div>`;
   }
@@ -116,8 +116,8 @@ function waiting() {
     const groups = p?.groups || [];
     ready += groups.length; files += groups.reduce((s, g) => s + g.files, 0);
     const lines = !r.dirty ? ''
-      : groups.length ? `<ul class="hx-lines">${groups.slice(0, 6).map((g) => `<li><span class="hx-em" aria-hidden="true">${esc(g.emoji || '•')}</span><span class="hx-cname" title="${esc(g.name)}">${esc(g.name)}</span><i class="hx-leader" aria-hidden="true"></i><span class="hx-files">${plural(g.files, 'file')}</span></li>`).join('')}${groups.length > 6 ? `<li class="hx-more"><span></span><span>and ${groups.length - 6} more</span></li>` : ''}</ul>`
-      : p?.failed ? `<p class="hx-note">${plural(r.dirty, 'file')} changed</p>` : `<p class="hx-note is-load">Grouping ${plural(r.dirty, 'changed file')}…</p>`;
+      : groups.length ? `<ul class="hx-lines">${groups.slice(0, 6).map((g) => `<li><span class="hx-em" aria-hidden="true">${emo(g.emoji || '•')}</span><span class="hx-cname" title="${esc(g.name)}">${esc(g.name)}</span><i class="hx-leader" aria-hidden="true"></i><span class="hx-files">${plural(g.files, 'file')}</span></li>`).join('')}${groups.length > 6 ? `<li class="hx-more"><span></span><span>and ${groups.length - 6} more</span></li>` : ''}</ul>`
+      : p?.failed ? `<p class="hx-note">${plural(r.dirty, 'file')} changed</p>` : skLines(Math.min(r.dirty, 4));
     const notes = [
       r.ahead ? `${icon('ArrowUp02', 13)}${plural(r.ahead, 'commit')} made, not pushed` : '',
       r.behind ? `${icon('ArrowDown02', 13)}${plural(r.behind, 'commit')} to pull from ${esc(h.name)}` : '',
@@ -146,6 +146,20 @@ function waiting() {
   const blocks = list.map(block).join('');
   const total = ready ? `<div class="hx-total"><span>Total</span><b>${plural(ready, 'commit')} ready<span class="hx-sep">·</span>${plural(files, 'file')}</b></div>` : '';
   return `${head('Waiting on you', list.length)}<div class="hx-panel hx-ledger">${blocks}${total}</div>`;
+}
+
+// ---------- skeletons: the shapes of what's coming, so nothing moves when it arrives ----------
+const SKW = [46, 34, 52, 40];
+const skLines = (n) => `<ul class="hx-lines sk-lines" aria-hidden="true">${Array.from({ length: n }, (_, i) => `<li><i class="sk" style="width:${SKW[i % 4]}%"></i></li>`).join('')}</ul>`;
+const skRepo = (n) => `<div class="hx-repo"><div class="hx-repo-h"><i class="sk sk-ic"></i><i class="sk sk-t" style="width:96px"></i><i class="sk sk-chip"></i></div>${n ? skLines(n) : ''}<div class="hx-repo-f"><i class="sk" style="width:150px"></i><i class="sk sk-btn" style="margin-left:auto"></i></div></div>`;
+const waitSkeleton = () => `${head('Waiting on you')}<div class="hx-panel hx-ledger sk-box" aria-busy="true">${skRepo(3)}${skRepo(1)}${skRepo(0)}</div>`;
+// Home before anything is read (app.js calls this at start): the page's own shape, in grey.
+export function homeSkeleton(el) {
+  if (!el) return;
+  el.innerHTML = SHELL; painted = {};
+  el.querySelector('[data-part="act"]').innerHTML = `${head('Activity')}<div class="hx-panel hx-act-sk sk-box" aria-busy="true"><i class="sk sk-heat"></i><div class="hx-sk-stats"><i class="sk" style="width:80%"></i><i class="sk" style="width:60%"></i><i class="sk" style="width:70%"></i></div></div>`;
+  el.querySelector('[data-part="wait"]').innerHTML = waitSkeleton();
+  el.querySelector('[data-part="stmt"]').innerHTML = `${head("This week's statement")}<div class="hx-panel hx-rc-sk sk-box" aria-busy="true"><i class="sk sk-t" style="width:40%"></i><i class="sk" style="width:90%"></i><i class="sk" style="width:75%"></i><i class="sk" style="width:85%"></i><i class="sk sk-t" style="width:55%;margin-top:14px"></i></div>`;
 }
 
 // ---------- activity: one heatmap with the week's figures in its header ----------
@@ -249,10 +263,21 @@ const waitList = () => (data?.repos || []).filter((r) => r.dirty || r.ahead || r
 function headline() {
   const hl = homeHeadline(), t = document.getElementById('title'), m = document.getElementById('meta');
   if (!hl || !t || !m || ctx.isHome && !ctx.isHome()) return;
-  t.textContent = hl.title;
   const sub = m.querySelector('.home-sub');
+  const changed = t.textContent !== hl.title || (sub && sub.textContent !== hl.sub);
+  const had = !!t.textContent.trim();
+  t.textContent = hl.title;
   if (sub) sub.textContent = hl.sub;
+  // a new headline swaps in softly instead of jumping
+  if (changed && had && !reducedMotion()) for (const el of [t, sub]) el?.animate([{ opacity: 0, transform: 'translateY(4px)', filter: 'blur(2px)' }, { opacity: 1, transform: 'none', filter: 'blur(0)' }], { duration: MS.quick, easing: EASE.quick });
 }
+
+// Home is painted in four parts (activity, waiting, statement, running). Only a part whose content
+// changed is touched, so a refresh never rebuilds the page under the pointer.
+const SHELL = '<div class="hx"><div class="hx-main"><div class="hx-part" data-part="act"></div><div class="hx-part" data-part="wait"></div></div><aside class="hx-side"><div class="hx-part" data-part="stmt"></div><div class="hx-part" data-part="run"></div></aside></div>';
+const part = (k) => host.querySelector(`.hx-part[data-part="${k}"]`);
+const keyed = (el, sel, attr) => new Map([...el.querySelectorAll(sel)].map((x) => [x.getAttribute(attr), x]));
+let foldNext = null; // the repo whose fold was just toggled, so its block opens or closes in place
 
 function draw() {
   if (!host || host.hidden) return;
@@ -369,11 +394,11 @@ async function pull(name, btn) {
   if (btn) { btn.disabled = true; btn.classList.add('is-busy'); }
   try {
     const r = await api(`/api/x/pull?repo=${encodeURIComponent(name)}`, {});
-    toast(r?.pulled ? `Pulled ${plural(r.pulled, 'commit')} into ${name}` : `${name} is already up to date`);
+    toast(r?.pulled ? `Pulled ${plural(r.pulled, 'commit')} into ${name}` : `${name} is already up to date`, { type: r?.pulled ? 'success' : 'info' });
     ctx.onChange?.();
     load();
   } catch (e) {
-    toast(e.message || `Couldn't pull ${name}`);
+    toast(e.message || `Couldn’t pull ${name}`, { type: 'error' });
     if (btn) { btn.disabled = false; btn.classList.remove('is-busy'); }
   }
 }
@@ -409,7 +434,7 @@ const mark = () => host?.querySelectorAll('.hm-c[data-day]').forEach((el) => el.
 function onClick(e) {
   let b;
   if (e.target.closest('[data-retry]')) { data = null; draw(); return load(); }
-  if ((b = e.target.closest('[data-fold]'))) { const n = b.dataset.fold; folded.has(n) ? folded.delete(n) : folded.add(n); saveFolded(); return draw(); }
+  if ((b = e.target.closest('[data-fold]'))) { const n = b.dataset.fold; folded.has(n) ? folded.delete(n) : folded.add(n); saveFolded(); foldNext = n; return draw(); }
   if ((b = e.target.closest('[data-day]'))) return openDay(+b.dataset.day);
   if (e.target.closest('[data-stmt]')) return openStatement();
   if ((b = e.target.closest('[data-commit]'))) return ctx.go(b.dataset.commit, 'commit');

@@ -121,7 +121,7 @@ export function weightStats(repo) {
 function kindsCard() {
   const weeks = st.weight;
   const head = (right = '') => `<div class="h-head"><h2>Repo weight</h2>${right}</div>`;
-  if (!weeks) return `<section class="h-card rw-card">${head()}<div class="loading mono">Weighing…</div>${mediaLine()}</section>`;
+  if (!weeks) return `<section class="h-card rw-card">${head('<i class="sk" style="width:48px;margin-left:auto"></i>')}<div class="rw-sk sk-box" aria-busy="true"><i class="sk sk-bar"></i><i class="sk" style="width:70%"></i><i class="sk" style="width:55%"></i></div>${mediaLine()}</section>`;
   if (!weeks.length) return `<section class="h-card rw-card">${head()}<div class="h-none">${ART_NO_WEIGHT}<p class="muted">No commits in this range.</p></div>${mediaLine()}</section>`;
   const now = weeks[weeks.length - 1], T = total(now);
   const kinds = CATS.filter((c) => now[c]).sort((a, b) => now[b] - now[a]);
@@ -288,7 +288,7 @@ function stats() { return ''; } // the figure strip and foot line were removed (
 
 function mediaBody() {
   const imgs = st.images;
-  if (!imgs) return `<div class="loading mono">Weighing images and videos…</div>`;
+  if (!imgs) return `<div class="md-sk sk-box" aria-busy="true">${[58, 44, 66, 50].map((w) => `<div class="sk-row"><i class="sk sk-thumb"></i><i class="sk" style="width:${w}%"></i><i class="sk" style="width:52px;margin-left:auto"></i></div>`).join('')}</div>`;
   const rows = listRows();
   if (!rows.length) return `<p class="muted h-ok">${icon('Tick02', 14)}${imgs.length ? `All ${imgs.length} recent image${imgs.length === 1 ? ' and video is' : 's and videos are'} light enough.` : 'No new images or videos in the last 6 months.'}</p>`;
   const busy = sh.busy.size > 0;

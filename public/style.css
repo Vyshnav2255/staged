@@ -2266,6 +2266,9 @@ body:has(.hx) .main { max-width: 1240px; }
 .hx-main, .hx-side { display: grid; gap: 0; min-width: 0; }
 .hx .home-head { display: flex; align-items: baseline; gap: 10px; margin: 24px 0 10px; }
 .hx-main > .home-head:first-child, .hx-side > .home-head:first-child { margin-top: 4px; }
+/* Home paints in parts (today.js); the wrappers don't take part in the layout */
+.hx-part { display: contents; }
+.hx-main > .hx-part:first-child > .home-head:first-child, .hx-side > .hx-part:first-child > .home-head:first-child { margin-top: 4px; }
 .hx .home-head .h-sub { margin: 0; font-size: 13px; font-weight: 500; }
 .hx-count { margin-left: auto; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .hx-figs { margin-left: auto; font-size: 12px; color: var(--muted); }
@@ -2568,6 +2571,35 @@ body:has(.hx) .head-meta, body:has(.hx) .head-meta .home-date { font-family: "Ak
 .gh-foot a.text-btn { text-decoration: none; }
 .gh-first { display: flex; align-items: flex-start; gap: 8px; margin: 0 8px; font-size: 12.5px; line-height: 1.4; color: var(--ink-2); cursor: pointer; }
 .gh-first input { margin: 2px 0 0; accent-color: var(--ink); }
+
+/* ---------- skeletons: grey shapes where content is about to land (no "Reading…" text) ---------- */
+.sk { display: block; height: 10px; border-radius: 5px; background: linear-gradient(100deg, color-mix(in srgb, var(--ink) 8%, var(--surface)) 30%, color-mix(in srgb, var(--ink) 3%, var(--surface)) 50%, color-mix(in srgb, var(--ink) 8%, var(--surface)) 70%) 0 0 / 300% 100%; animation: skel 1.4s ease-in-out infinite; flex: none; }
+.sk-t { height: 12px; } .sk-s { height: 8px; } .sk-ic { width: 16px; height: 16px; border-radius: 5px; }
+.sk-chip { width: 52px; height: 18px; border-radius: 6px; } .sk-btn { width: 78px; height: 30px; border-radius: 8px; }
+.sk-box-sm { width: 14px; height: 14px; border-radius: 4px; } .sk-thumb { width: 32px; height: 32px; border-radius: 6px; }
+.sk-h1 { width: 260px; height: 26px; border-radius: 7px; margin-block: 3px; }
+@media (prefers-reduced-motion: reduce) { .sk { animation: none; } }
+.sk-row { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 0 8px; }
+.sk-repo { display: grid; gap: 7px; padding: 12px 8px 11px; }
+.sk-list { display: grid; gap: 2px; padding-top: 8px; }
+/* Home */
+.hx-lines.sk-lines li { display: flex; align-items: center; min-height: 19px; }
+.hx-repo-f .sk-btn { margin-left: auto; }
+.hx-act-sk { display: grid; grid-template-columns: minmax(0, 1fr) 280px; min-height: 162px; }
+.hx-act-sk .sk-heat { height: 130px; margin: 16px; border-radius: 8px; }
+.hx-sk-stats { display: grid; align-content: start; gap: 16px; padding: 20px 16px; border-left: var(--dash); }
+.hx-rc-sk { display: grid; gap: 14px; padding: 18px 16px; min-height: 232px; align-content: start; }
+@media (max-width: 1080px) { .hx-act-sk { grid-template-columns: minmax(0, 1fr); } .hx-sk-stats { border-left: 0; border-top: var(--dash); } }
+/* Commit cards */
+.cm-sk { display: grid; gap: 12px; padding-top: 4px; }
+.cm-sk-card { border-radius: var(--radius); background: var(--surface); box-shadow: var(--raise); overflow: hidden; }
+.cm-sk-h { display: flex; align-items: center; gap: 10px; padding: 12px 14px; }
+.cm-sk-f { display: flex; align-items: center; gap: 10px; padding: 11px 14px; border-top: .5px solid var(--line); }
+/* Repo weight, media, run, menus */
+.rw-sk { display: grid; gap: 12px; padding: 4px 0 8px; } .rw-sk .sk-bar { height: 10px; width: 100%; border-radius: 5px; }
+.md-sk { display: grid; gap: 4px; padding: 6px 0; }
+.rn-sk { display: grid; gap: 10px; } .rn-sk .sk-deck { height: 150px; border-radius: 12px; }
+.mn-sk { display: grid; padding: 2px 0; } .mn-sk .sk-row { min-height: 32px; }
 
 /* ---------- Two-ink empty states (2026-12-01) ----------
    Same print style as the website's feature cards: a 1.25px dark-green key line
