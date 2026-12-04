@@ -1177,9 +1177,12 @@ button:focus-visible, select:focus-visible, a:focus-visible { outline: 2px solid
 .cmp-dot.is-done { border-radius: 50%; background: var(--logo-2); color: #0c0a09; width: 18px; height: 18px; margin: 1px; }
 .cmp-dot.is-busy::before { width: 12px; height: 12px; background: none; box-shadow: none; border: 1.5px solid var(--line-strong); border-top-color: var(--ink); animation: spin .7s linear infinite; }
 .cmp-item.is-done .cmp-subj, .cmp-item.is-sent .cmp-subj { color: var(--ink-2); }
-.cmp-item.is-fresh { animation: cmp-glow 1.4s .9s ease-out both; }
 @keyframes cmp-glow { 0% { background: color-mix(in srgb, var(--logo-2) 14%, transparent); } 100% { background: transparent; } }
-.cmp-item.is-fresh .cmp-dot::before { animation: fx-land .6s .75s cubic-bezier(.3,0,.3,1) both; }
+.cmp-item.is-fresh .cmp-dot::before { animation: cmp-pop .35s .18s cubic-bezier(.34, 1.36, .64, 1) both; }
+@keyframes cmp-pop { from { transform: scale(.4); } to { transform: none; } }
+.cmp-item.is-settled .cmp-dot::before { animation: none; }
+/* hand over: the thin mark on the cart's edge where a new row slides in */
+.cmp-slot { position: absolute; left: 0; width: 3px; border-radius: 0 3px 3px 0; background: var(--logo-2); opacity: 0; pointer-events: none; z-index: 2; transform-origin: center; }
 .cmp-item.is-sent.is-arrive .cmp-dot { animation: fx-land .5s var(--d, 0ms) cubic-bezier(.3,0,.3,1) both; }
 .cmp-item.is-sent .cmp-subj { transition: color .3s var(--d, 0ms); }
 .cmp-item.is-tick { animation: cmp-glow 1.1s ease-out both; }
@@ -1449,6 +1452,10 @@ body.is-grabbing, body.is-grabbing * { cursor: grabbing !important; user-select:
 .cm-card:is(:hover, :focus-within) .cm-add.btn-secondary { width: 120px; gap: 6px; padding: 0 12px 0 10px; }
 .cm-card:is(:hover, :focus-within) .cm-add.btn-secondary span { max-width: 80px; opacity: 1; }
 @media (prefers-reduced-motion: reduce) { .cm-add.btn-secondary, .cm-add.btn-secondary span { transition: none; } }
+/* right after a card goes to the cart, the card that slides up under the pointer stays quiet until it moves */
+.is-calm-hover .cm-card:hover .cm-add.btn-secondary { width: 32px; padding: 0; gap: 0; }
+.is-calm-hover .cm-card:hover .cm-add.btn-secondary span { max-width: 0; opacity: 0; }
+.is-calm-hover .cm-card:hover .cm-more { opacity: .7; }
 .cm-head { display: flex; align-items: center; padding: 10px 10px 0 8px; gap: 8px; padding-bottom: 8px; }
 .cm-card:has(.cm-sub) .cm-head { padding-bottom: 0; }
 .cm-sub { margin: 0; padding: 0 16px 10px; font-size: 12px; line-height: 16px; color: var(--muted); padding-top: 0; }

@@ -1,4 +1,6 @@
 import { icon } from './icons.js';
+import { emo, emojify } from './fluent.js';
+import { pixelCharge } from './ripple.js';
 import { MS, EASE as M_EASE, leave } from './motion.js';
 import { commitFold, discardOut } from './fx.js';
 import { pickEmoji as emojiPicker } from './emoji.js';
@@ -581,6 +583,7 @@ async function commitGroup(g) {
     else whole.push(p);
   }
   const message = messageFor(g);
+  const add = picked.reduce((s, p) => s + (viewOf(g, p)?.add || 0), 0), del = picked.reduce((s, p) => s + (viewOf(g, p)?.del || 0), 0);
   const res = await api(`/api/changes/commit?repo=${encodeURIComponent(cs.repo)}`, { files: whole, partial, message });
   // whole files leave the group; partly committed files stay with their remaining chunks
   // chunks you left unticked stay here; the file's other chunks stay with their own commits
@@ -593,7 +596,21 @@ async function commitGroup(g) {
     if (off) { for (const id of ownedHunks(g, p).map((h) => h.id)) if (!left.includes(id)) off.delete(id); if (!off.size) cs.hunksOff.delete(p); }
   }
   g.files = g.files.filter((p) => (cs.off.has(p) && !isSplit(g, p)) || partial[p]);
-  return { sha: res.sha, subject: message.split('\n')[0], n: picked.length };
+  return { sha: res.sha, subject: message.split('\n')[0], n: picked.length, add, del };
+}
+// Hand over: the moment the commit exists, its row goes into the cart, so it slides in while the card
+// is still leaving instead of after the reloads. The server's copy replaces it on the next refresh.
+function handIn(r) {
+  if (r?.sha && pd.repo === cs.repo && !demo && (pd.outgoing?.upstream || pd.outgoing?.commits?.length)) {
+    const list = pd.outgoing?.commits;
+    const row = { sha: r.sha, subject: r.subject, at: Date.now(), files: r.n, add: r.add, del: r.del, undo: true, safe: true };
+    if (list) { if (!list.some((c) => c.sha === r.sha)) list.unshift(row); }
+    else if (pd.outgoing) pd.outgoing.commits = [row];
+    // If the cart is already open, the row slides in while the card leaves. If it isn't, opening it now
+    // would squeeze the cards mid-fold (they reflow to the narrower width), so it opens right after.
+    if (pd.outgoing) { cs.panel.fresh = r.sha; closedRepos.delete(cs.repo); if (panelEl && document.body.classList.contains('has-cmp')) paintPanel(); }
+  }
+  return r;
 }
 
 async function warnOk(groups) {
@@ -727,7 +744,7 @@ function paintPanel(animate = false) {
       const can = !box.classList.contains('is-printing') && (up ? box.scrollTop > 0 : box.scrollTop + box.clientHeight < box.scrollHeight - 1);
       if (!can) e.preventDefault();
     }, { passive: false });
-    panelEl.addEventListener('pointerdown', (e) => { const b = e.target.closest('[data-cmp-push]'); if (b && e.button === 0) { e.preventDefault(); b.focus(); startCharge(b); } });
+    panelEl.addEventListener('pointerdown', (e) => { const b = e.target.closest('[data-cmp-push]'); if (b && e.button === 0) { e.preventDefault(); b.focus(); startCharge(b, e.clientX); } });
     panelEl.addEventListener('keydown', (e) => { const b = e.target.closest('[data-cmp-push]'); if (b && (e.key === ' ' || e.key === 'Enter')) { e.preventDefault(); if (!e.repeat) startCharge(b); } });
     // Reorder from the keyboard: Alt + up or down on a focused row.
     panelEl.addEventListener('keydown', (e) => {
@@ -816,6 +833,8 @@ function paintPanel(animate = false) {
   panelEl.__html = html;
   panelEl.classList.toggle('is-sheet', !!sheet);
   panelEl.innerHTML = html;
+  if (P.fresh && P.freshShown === P.fresh) panelEl.querySelector('.cmp-item.is-fresh')?.classList.add('is-settled');
+  if ((animate || switched) && P.fresh) P.freshShown = P.fresh; // it came in with the panel itself
   P.prog = prog;
   panelEl.dataset.rcpt = sheet ? sheet.id : '';
   if (sheet && !sheet.printed) { sheet.printed = true; printReceipt(); }
@@ -825,14 +844,24 @@ function paintPanel(animate = false) {
   if (!calm()) {
     if (animate) panelEl.animate([{ transform: 'translateX(100%)' }, { transform: 'none' }], { duration: MS.smooth, easing: SLIDE });
     let n = 0;
-    // A commit just made: its row opens a slot at the top and the rows below are pushed down by it
-    // (no separate slide for them), then it fades in as the commit's dot lands.
-    const fresh = !animate && !switched ? panelEl.querySelector('.cmp-item.is-fresh') : null;
+    // A commit just made (hand over): its row opens a slot at the top, pushing the rows below down,
+    // and slides out of the cart's left edge as the card slides off toward it. A thin green mark
+    // on the edge shows where it came through.
+    // (a later repaint redraws the row already settled, so its entrance never plays twice)
+    const fresh = !animate && !switched && P.freshShown !== P.fresh ? panelEl.querySelector('.cmp-item.is-fresh') : null;
     if (fresh) {
+      P.freshShown = P.fresh;
       const h = fresh.offsetHeight;
       fresh.style.overflow = 'hidden';
-      fresh.animate([{ height: '0px', paddingTop: '0px', paddingBottom: '0px', marginTop: '0px', marginBottom: '0px' }, { height: h + 'px' }], { duration: MS.smooth, delay: 120, easing: SLIDE, fill: 'backwards' }).finished.then(() => { fresh.style.overflow = ''; }, () => {});
-      fresh.animate([{ opacity: 0, transform: 'translateY(-8px) scale(.98)' }, { opacity: 1, transform: 'none' }], { duration: MS.smooth, delay: 220, easing: SLIDE, fill: 'backwards' });
+      fresh.animate([{ height: '0px', paddingTop: '0px', paddingBottom: '0px', marginTop: '0px', marginBottom: '0px' }, { height: h + 'px' }], { duration: MS.smooth, easing: SLIDE, fill: 'backwards' }).finished.then(() => { fresh.style.overflow = ''; }, () => {});
+      fresh.animate([{ opacity: 0, transform: 'translateX(-44px)' }, { opacity: 1, transform: 'none' }], { duration: MS.smooth, delay: 40, easing: SLIDE, fill: 'backwards' });
+      const slot = document.createElement('i');
+      slot.className = 'cmp-slot';
+      const top = fresh.getBoundingClientRect().top - panelEl.getBoundingClientRect().top;
+      Object.assign(slot.style, { top: top + 6 + 'px', height: Math.max(12, h - 12) + 'px' });
+      panelEl.append(slot);
+      slot.animate([{ opacity: 0, transform: 'scaleY(.3)' }, { opacity: 1, transform: 'none', offset: .35 }, { opacity: 0, transform: 'none' }], { duration: 420, easing: 'ease-out', fill: 'both' }).finished.then(() => slot.remove(), () => slot.remove());
+      setTimeout(sfxLand, 120);
     }
     for (const li of panelEl.querySelectorAll('.cmp-item')) {
       if (fresh) break;
@@ -927,7 +956,7 @@ export async function renameLast(repo = cartKey(), onDone) {
 // ---------- hold to push ----------
 const HOLD_PUSH = 1200;
 let charge = null;
-function startCharge(btn) {
+function startCharge(btn, x = null) {
   const P = cs.panel;
   if (charge || P.pushing || btn.disabled) return;
   const t0 = performance.now();
@@ -935,7 +964,9 @@ function startCharge(btn) {
   const rows = [...panelEl.querySelectorAll('.cmp-item.is-out')].reverse();
   const fill = btn.querySelector('.cmp-charge');
   btn.classList.add('is-charging'); panelEl.classList.add('is-charging');
-  const fa = calm() ? null : fill?.animate([{ transform: 'scaleX(0)' }, { transform: 'scaleX(1)' }], { duration: HOLD_PUSH, easing: 'cubic-bezier(.5, 0, .75, 1)', fill: 'forwards' });
+  // the charge fills in as pixels (ripple.js); the plain bar is only the reduced-motion fallback
+  const px = pixelCharge(btn, HOLD_PUSH);
+  const fa = calm() || px ? null : fill?.animate([{ transform: 'scaleX(0)' }, { transform: 'scaleX(1)' }], { duration: HOLD_PUSH, easing: 'cubic-bezier(.5, 0, .75, 1)', fill: 'forwards' });
   const timers = rows.map((li, i) => setTimeout(() => { li.classList.add('is-armed'); sfxTick(i); }, ((i + 1) / (rows.length + 1)) * HOLD_PUSH * 0.9));
   timers.push(setTimeout(() => btn.classList.add('is-ready'), HOLD_PUSH * 0.72));
   timers.push(setTimeout(() => finish(true), HOLD_PUSH));
@@ -946,7 +977,8 @@ function startCharge(btn) {
     timers.forEach(clearTimeout);
     removeEventListener('pointerup', early); removeEventListener('pointercancel', early); btn.removeEventListener('pointerleave', early); removeEventListener('blur', early);
     btn.classList.remove('is-ready'); panelEl?.classList.remove('is-charging');
-    if (go) return pushNow(btn);
+    if (go) { px?.done(); return pushNow(btn); }
+    px?.drain(MS.close);
     btn.classList.remove('is-charging');
     for (const li of rows) li.classList.remove('is-armed');
     const held = performance.now() - t0;
@@ -1043,6 +1075,16 @@ function tearReceipt() {
   paper.animate([{ transform: 'none', opacity: 1 }, { transform: 'translate(8px, -60px) rotate(5deg)', opacity: 0 }], { duration: 420, easing: 'cubic-bezier(.5, 0, .75, 0)', fill: 'forwards' }).finished.then(end, end);
 }
 
+// After a card leaves, the next one slides up under the pointer. Its hover (the Add to cart label
+// opening) waits until the pointer actually moves, so nothing pops open by itself.
+function calmHover() {
+  if (!host) return;
+  host.classList.add('is-calm-hover');
+  const off = () => { host.classList.remove('is-calm-hover'); removeEventListener('pointermove', arm); };
+  let armed = false;
+  const arm = () => { if (armed) off(); };
+  setTimeout(() => { armed = true; addEventListener('pointermove', arm); }, MS.smooth + 400);
+}
 async function run(id, fn) {
   cs.busy = id; cs.error = ''; draw();
   try { await fn(); }
@@ -1089,20 +1131,23 @@ function onClick(e) {
   }
   if ((b = t('[data-undodiscard]'))) return undoDiscard();
   if ((b = t('[data-commit]'))) {
+    if (cs.busy) return;
     const g = groupById(b.dataset.commit);
+    calmHover();
     return warnOk([g]).then((go) => {
       if (!go) return;
       let land = null;
       return run(g.id, async () => {
         // after run's first redraw, so the card being closed is the one on screen
         land = commitFold(host.querySelector(`[data-group="${CSS.escape(g.id)}"]`));
-        const [r] = await Promise.all([commitGroup(g), land.ready]);
+        const [r] = await Promise.all([commitGroup(g).then(handIn), land.ready]);
         if (!g.files.length) cs.groups = cs.groups.filter((x) => x !== g); // gone for good: don't draw it again before the reload
         closedRepos.delete(cs.repo); cs.panel.fresh = r.sha; cs.panel.made = true;
       }).then(() => { const ok = cs.panel.made; cs.panel.made = false; land?.(ok ? landTarget() : false); });
     });
   }
   if ((b = t('[data-commitall]'))) {
+    if (cs.busy) return;
     const order = cs.groups.filter((x) => x.files.some((p) => isOn(x, p)));
     if (order.length > 1) return reviewAll();
     const g = order[0];
@@ -1112,7 +1157,7 @@ function onClick(e) {
       return run(g.id, async () => {
         // after run's first redraw, so the card being closed is the one on screen
         land = commitFold(host.querySelector(`[data-group="${CSS.escape(g.id)}"]`));
-        const [r] = await Promise.all([commitGroup(g), land.ready]);
+        const [r] = await Promise.all([commitGroup(g).then(handIn), land.ready]);
         if (!g.files.length) cs.groups = cs.groups.filter((x) => x !== g); // gone for good: don't draw it again before the reload
         closedRepos.delete(cs.repo); cs.panel.fresh = r.sha; cs.panel.made = true;
       }).then(() => { const ok = cs.panel.made; cs.panel.made = false; land?.(ok ? landTarget() : false); });
