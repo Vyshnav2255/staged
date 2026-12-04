@@ -199,7 +199,7 @@ function activityPanel(a) {
   </div>`;
 }
 
-// ---------- right column: the week as a receipt, then the latest commits ----------
+// ---------- right column: the week as a receipt (what's running sits under it) ----------
 function side(a) {
   const add = a.week.reduce((s, c) => s + c.add, 0), del = a.week.reduce((s, c) => s + c.del, 0);
   const repos = new Set(a.week.map((c) => c.repo)).size;
@@ -216,14 +216,7 @@ function side(a) {
       <div class="hx-rc-total"><span>Total</span><b>${a.week.length}<small>${a.week.length === 1 ? 'commit' : 'commits'}</small></b></div>
       <div class="hx-rc-foot"><span>${a.lastWeek.length || a.week.length ? (diff === 0 ? 'same as last week' : `${diff > 0 ? '+' : '−'}${Math.abs(diff)} vs last week`) : 'a fresh start'}</span><button class="text-btn bordered sm" data-stmt>${icon('ReceiptText', 13)}Print statement</button></div>
     </div>`;
-  const st = new Map((data?.repos || []).map((r) => [r.name, r]));
-  const latest = (ctx.repos || []).flatMap((r) => r.commits.slice(0, 5).map((c, i) => ({ c, unpushed: st.get(r.name)?.upstream ? i < (st.get(r.name).ahead || 0) : null }))).sort((x, y) => y.c.t - x.c.t).slice(0, 5);
-  const feed = latest.length ? `${head('Latest', latest.length)}<div class="hx-panel hx-feed">${latest.map(({ c, unpushed }) => `<button class="hx-fi" data-open="${esc(c.repo)}">
-      <span class="hx-cname" title="${esc(c.subject)}">${esc(c.subject)}</span>
-      <span class="hx-fi-m">${esc(c.repo)}<span class="hx-sep">·</span>${esc(span(c.t))}<span class="hx-sep">·</span><span class="mono">${esc(c.sha.slice(0, 7))}</span></span>
-      ${unpushed === null ? '<i class="hx-pdot is-local" title="Local repo"></i>' : `<i class="hx-pdot${unpushed ? '' : ' is-pushed'}" title="${unpushed ? 'Not pushed yet' : 'Pushed'}"></i>`}
-    </button>`).join('')}<div class="hx-fi-key"><span><i class="hx-pdot is-pushed"></i>pushed</span><span><i class="hx-pdot"></i>not pushed</span></div></div>` : '';
-  return `${head("This week's statement")}${receipt}${feed}`;
+  return `${head("This week's statement")}${receipt}`;
 }
 
 function isoWeek(t) {
