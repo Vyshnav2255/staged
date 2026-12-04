@@ -16,7 +16,7 @@ import { initUpdates } from './update.js';
 import { soundOn, setSound } from './sfx.js';
 import { initSegs, initFluidHover, initMotionSystem, enter, MS, EASE as M_EASE } from './motion.js';
 import { initPalette, open as openPalette } from './palette.js';
-import { openStory, releasePanel, openRelease, openChangelog } from './release.js';
+import { openStory, releasePanel, openRelease, openChangelog, paintPending } from './release.js';
 import { branchButton, openBranchMenu, closeBranchMenu } from './branch.js';
 import { api, hostOf, commitUrl, esc, compact, ago, dShort, dLong, toast, closeDock, syncDock } from './ui.js';
 import { ART_ERROR, ART_NO_RELEASES, ART_NO_MATCH, ART_ALL_CLEAN } from './empty-art.js';
@@ -584,12 +584,13 @@ function renderRelease(list) {
   const repos = currentRepos();
   const tagged = repos.filter((r) => r.tags.length);
   const panel = state.repo !== 'all' ? releasePanel(repos[0]) : '';
+  if (panel) setTimeout(() => paintPending(repos[0]));
   if (!tagged.length) {
     if (panel) return panel;
     return `<div class="empty">${ART_NO_RELEASES}
       <h3>No releases yet</h3>
       <p>${state.repo === 'all' ? 'None of these repos has tags.' : `${esc(state.repo)} has no tags.`} Tag a commit when you ship and it shows up here as a release, with notes written from the commits since the last one.</p>
-      <p style="margin-top:10px"><code>git tag v0.1 &amp;&amp; git push --tags</code></p>
+      ${state.repo === 'all' ? '' : '<p style="margin-top:10px"><code>git tag v0.1 &amp;&amp; git push --tags</code></p>'}
     </div>`;
   }
   const keep = new Set(list.map((c) => c.sha + c.repo));
@@ -988,6 +989,7 @@ $('#list').addEventListener('click', (e) => {
   if (st) { const f = featureIndex.get(st.dataset.story); if (f) openStory(f.name, f.commits, f.repo); return; }
   const repo = state.data.repos.find((r) => r.name === state.repo);
   if (e.target.closest('[data-release]') && repo) return openRelease(repo, () => load(false));
+  if (e.target.closest('[data-publish]') && repo) return openRelease(repo, () => load(false), e.target.closest('[data-publish]').dataset.publish);
   if (e.target.closest('[data-changelog]') && repo) return openChangelog(repo, () => load(false));
 });
 addEventListener('keydown', (e) => {

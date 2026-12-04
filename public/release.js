@@ -74,37 +74,71 @@ export function releasePanel(repo) {
       <button class="text-btn bordered" data-changelog>${icon('FileExport', 14)}Changelog</button>
       <button class="btn-primary" data-release ${unreleased.length ? '' : 'disabled'}>${icon('Rocket01', 14)}New release</button>
     </div>
+    <div class="rel-pending" data-rel-pending hidden></div>
   </section>`;
 }
+// A tag made here that never reached the remote gets a "Publish" line, so a half-finished release can be finished in one click.
+let pendingAsk = '';
+export async function paintPending(repo) {
+  if (!repo?.remote || pendingAsk === repo.name) return;
+  pendingAsk = repo.name;
+  const info = await api(`/api/x/release-info?repo=${encodeURIComponent(repo.name)}`).catch(() => null);
+  pendingAsk = '';
+  const el = document.querySelector('[data-rel-pending]');
+  const tag = info?.pending?.[0] || info?.noRelease?.[0];
+  if (!el || !tag) return;
+  const said = info.pending?.[0] ? `is tagged here but isn't on ${esc(hostOf(repo).name)} yet` : `is on ${esc(hostOf(repo).name)} but has no release yet`;
+  el.innerHTML = `<span><b>${esc(tag)}</b> ${said}.</span><button class="text-btn bordered" data-publish="${esc(tag)}">${icon('Rocket01', 14)}Publish ${esc(tag)}</button>`;
+  el.hidden = false;
+}
 
-export function openRelease(repo, onDone) {
+export function openRelease(repo, onDone, existing = '') {
   const sections = releaseSections(repo);
-  const unreleased = sections[0].name === 'Unreleased' ? sections[0].commits : [];
-  const last = repo.tags[0]?.name || '';
-  const version = nextVersion(last, unreleased);
+  // Publishing a tag made earlier: its notes come from the commits that tag covers.
+  const at = existing ? sections.findIndex((s) => s.name === existing) : -1;
+  const unreleased = at >= 0 ? sections[at].commits : sections[0].name === 'Unreleased' ? sections[0].commits : [];
+  const last = existing ? (sections[at + 1]?.name || '') : repo.tags[0]?.name || '';
+  const version = existing || nextVersion(last, unreleased);
   const notes = notesMarkdown(version, unreleased.slice(0, 300), false).replace(/^## .*\n/, '');
   const m = modal({
-    title: 'New release',
-    body: `<label class="field"><span>Version</span><input class="mono" data-ver value="${esc(version)}" spellcheck="false" autofocus></label>
+    title: existing ? `Publish ${esc(existing)}` : 'New release',
+    body: `<label class="field"><span>Version</span><input class="mono" data-ver value="${esc(version)}" spellcheck="false" ${existing ? 'readonly' : 'autofocus'}></label>
       <label class="field"><span>Release notes <em class="muted">from ${unreleased.length} commit${unreleased.length > 1 ? 's' : ''}${last ? ' since ' + esc(last) : ''}</em></span><textarea data-notes rows="12" class="mono">${esc(notes.trim())}</textarea></label>
       <label class="check-row"><input type="checkbox" data-push ${repo.remote ? 'checked' : 'disabled'}> ${repo.provider === 'github' ? 'Publish it on GitHub Releases' : `Push the tag to ${esc(hostOf(repo).name)}`}</label>
-      <p class="note" style="margin:0">This tags your latest commit (${esc(repo.commits[0]?.sha.slice(0, 7) || '')}) with an annotated tag${repo.provider === 'github' ? ', then publishes it as a GitHub Release with these notes' : ''}.</p>`,
-    actions: `<button class="text-btn bordered" data-copynotes>${icon('Copy01', 14)}Copy notes</button><button class="btn-primary" data-create>${icon('Rocket01', 14)}Create release</button>`,
+      <label class="check-row" data-bumprow hidden><input type="checkbox" data-bump checked> <span data-bumptext>Update the version in package.json</span></label>
+      ${existing ? '' : `<label class="check-row"><input type="checkbox" data-addlog checked> Add these notes to CHANGELOG.md</label>`}
+      <p class="note" style="margin:0" data-relnote>${existing ? `Pushes ${esc(existing)} and your branch` : `This tags your latest commit (${esc(repo.commits[0]?.sha.slice(0, 7) || '')}) with an annotated tag`}${repo.provider === 'github' ? ', then publishes it as a GitHub Release with these notes' : ''}.</p>`,
+    actions: `<button class="text-btn bordered" data-copynotes>${icon('Copy01', 14)}Copy notes</button><button class="btn-primary" data-create>${icon('Rocket01', 14)}${existing ? 'Publish' : 'Create release'}</button>`,
   });
   const el = m.el;
+  // The version bump and the push are part of the release: package.json says the new version,
+  // and commits that aren't pushed yet go out with the tag.
+  const ver = () => el.querySelector('[data-ver]').value.trim().replace(/^v/, '');
+  api(`/api/x/release-info?repo=${encodeURIComponent(repo.name)}`).then((info) => {
+    if (!el.isConnected || !info) return;
+    const row = el.querySelector('[data-bumprow]');
+    if (info.pkg && !existing) {
+      row.hidden = false;
+      const say = () => { el.querySelector('[data-bumptext]').textContent = `Update package.json from ${info.pkg} to ${ver() || '…'}, and commit it`; };
+      say(); el.querySelector('[data-ver]').addEventListener('input', say);
+    }
+    if (existing && info.notes?.[existing]) el.querySelector('[data-notes]').value = info.notes[existing];
+    if (info.ahead && repo.remote) el.querySelector('[data-relnote]').insertAdjacentText('beforeend', ` Your ${info.ahead} unpushed commit${info.ahead > 1 ? 's go' : ' goes'} out with it.`);
+  }).catch(() => {});
   el.querySelector('[data-copynotes]').onclick = () => copy(`## ${el.querySelector('[data-ver]').value}\n\n${el.querySelector('[data-notes]').value}`, 'Notes copied');
   el.querySelector('[data-create]').onclick = async (e) => {
     const btn = e.currentTarget;
     const name = el.querySelector('[data-ver]').value.trim();
     btn.disabled = true; btn.textContent = 'Creating…';
     try {
-      const r = await api(`/api/x/tag?repo=${encodeURIComponent(repo.name)}`, { name, notes: `${name}\n\n${el.querySelector('[data-notes]').value}`, body: el.querySelector('[data-notes]').value, push: el.querySelector('[data-push]').checked });
+      const bump = el.querySelector('[data-bumprow]').hidden ? false : el.querySelector('[data-bump]').checked;
+      const r = await api(`/api/x/tag?repo=${encodeURIComponent(repo.name)}`, { name, notes: `${name}\n\n${el.querySelector('[data-notes]').value}`, body: el.querySelector('[data-notes]').value, push: el.querySelector('[data-push]').checked, bump, changelog: !!el.querySelector("[data-addlog]")?.checked, existing: !!existing });
       m.close();
-      toast(r.published ? `Released ${name} on GitHub` : r.release ? `Tagged ${name}. Hit Publish on GitHub to finish` : `Released ${name}`);
+      toast(r.published ? `Released ${name} on GitHub` : r.release ? `Tagged ${name}. Hit Publish on GitHub to finish` : `Released ${name}`, { type: r.published || !r.release ? 'success' : 'info' });
       celebrate();
       onDone && onDone();
     } catch (err) {
-      btn.disabled = false; btn.innerHTML = `${icon('Rocket01', 14)}Create release`;
+      btn.disabled = false; btn.innerHTML = `${icon('Rocket01', 14)}${existing ? 'Publish' : 'Create release'}`;
       toast(err.message, { type: 'error' });
     }
   };

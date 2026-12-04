@@ -2496,6 +2496,11 @@ body:has(.hx) .head-meta, body:has(.hx) .head-meta .home-date { font-family: "Ak
 .md-dock .md-act .sh-btn { height: 26px; }
 .md-link { border: 0; background: none; padding: 0 4px; height: 34px; font: inherit; font-size: 13px; color: var(--ink-2); text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 3px; cursor: pointer; }
 .md-link:hover { color: var(--ink); text-decoration-color: currentColor; }
+/* A release tagged here but not published yet: one line under the release panel with a Publish button. */
+.rel-pending { flex-basis: 100%; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 12px; border-top: var(--dash); font-size: 13px; color: var(--ink-2); }
+.rel-pending[hidden] { display: none; }
+.rel-pending b { font-weight: 500; color: var(--ink); }
+
 /* Branch switcher (2026-11-29, restyled 2026-11-30 to match the app): the branch under a repo's title is a
    small raised button like Run; its menu is a .cm-menu with the same rows, icon column and search field. */
 .head-meta .br-pick { display: inline-flex; align-items: center; gap: 5px; height: 24px; margin-left: -7px; padding: 0 7px; border: 0; border-radius: 7px; background: none;
