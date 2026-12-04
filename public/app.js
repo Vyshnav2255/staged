@@ -16,6 +16,7 @@ import { initSegs, initFluidHover, initMotionSystem, enter, MS, EASE as M_EASE }
 import { initPalette, open as openPalette } from './palette.js';
 import { openStory, releasePanel, openRelease, openChangelog } from './release.js';
 import { api, hostOf, commitUrl, esc, compact, ago, dShort, dLong, toast, closeDock, syncDock } from './ui.js';
+import { ART_ERROR, ART_NO_RELEASES, ART_NO_MATCH, ART_ALL_CLEAN } from './empty-art.js';
 
 // ---------- constants ----------
 const TYPES = ['feature', 'ui', 'fix', 'perf', 'refactor', 'other'];
@@ -81,7 +82,7 @@ async function load() {
     if (state.repo !== 'all' && !data.repos.some((r) => r.name === state.repo)) state.repo = 'all';
     render();
   } catch (e) {
-    $('#list').innerHTML = `<div class="empty"><h3>Couldn't read your repos</h3><p>${esc(e.message)}</p></div>`;
+    $('#list').innerHTML = `<div class="empty">${ART_ERROR}<h3>Couldn't read your repos</h3><p>${esc(e.message)}</p></div>`;
   }
 }
 
@@ -614,7 +615,7 @@ function renderRelease(list) {
   const panel = state.repo !== 'all' ? releasePanel(repos[0]) : '';
   if (!tagged.length) {
     if (panel) return panel;
-    return `<div class="empty">
+    return `<div class="empty">${ART_NO_RELEASES}
       <h3>No releases yet</h3>
       <p>${state.repo === 'all' ? 'None of these repos has tags.' : `${esc(state.repo)} has no tags.`} Tag a commit when you ship and it shows up here as a release, with notes written from the commits since the last one.</p>
       <p style="margin-top:10px"><code>git tag v0.1 &amp;&amp; git push --tags</code></p>
@@ -664,7 +665,7 @@ function renderRelease(list) {
 }
 
 function emptyState() {
-  return `<div class="empty"><h3>Nothing here</h3><p>No commits match this range${state.q ? ' and search' : ''}${state.off.size ? ' with those types hidden' : ''}.</p></div>`;
+  return `<div class="empty">${ART_NO_MATCH}<h3>No commits match</h3><p>No commits in this range${state.q ? ' for that search' : ''}${state.off.size ? ' with those types hidden' : ''}.</p></div>`;
 }
 function hash(s) { let h = 0; for (const ch of s) h = (h * 31 + ch.charCodeAt(0)) | 0; return (h >>> 0).toString(36); }
 
@@ -830,7 +831,7 @@ function pickRepoPane(el, v) {
   const repos = v === 'commit' ? state.data.repos.filter((r) => r.dirty).sort((a, b) => b.dirty - a.dirty) : state.data.repos;
   el.innerHTML = repos.length ? `<p class="note">Pick a repo to ${what}.</p><div class="cm-repos">${repos.map((r) => `<button class="cm-repo" data-pickrepo="${esc(r.name)}">
       <span class="feat-name">${esc(r.name)}</span><span class="mono muted">${v === 'commit' ? `${r.dirty} uncommitted file${r.dirty > 1 ? 's' : ''}` : `${fmt.format(r.commits.length)} commits · ${r.last ? ago(r.last) : ''}`}</span>${icon('ArrowRight01', 14)}
-    </button>`).join('')}</div>` : `<div class="empty"><h3>Everything is committed</h3><p>None of your repos has uncommitted changes.</p></div>`;
+    </button>`).join('')}</div>` : `<div class="empty">${ART_ALL_CLEAN}<h3>Everything is committed</h3><p>None of your repos has uncommitted changes.</p></div>`;
   el.onclick = (e) => { const b = e.target.closest('[data-pickrepo]'); if (b) { el.onclick = null; state.repo = b.dataset.pickrepo; render(); refreshRepoState(); } };
 }
 

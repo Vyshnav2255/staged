@@ -3,6 +3,7 @@ import { icon } from './icons.js';
 import { emojify } from './fluent.js';
 import { esc, ago, dLong, api, copy, compact, reducedMotion, modal } from './ui.js';
 import { renameLast } from './commit-view.js';
+import { ART_ERROR } from './empty-art.js';
 
 const ROW = 36;      // row height
 const LANE = 16;     // lane spacing

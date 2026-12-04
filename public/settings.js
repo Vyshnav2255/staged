@@ -3,6 +3,7 @@ import { icon } from './icons.js';
 import { esc, toast } from './ui.js';
 import { soundOn, setSound, sfxGrouped } from './sfx.js';
 import { checkNow } from './update.js';
+import { ART_NO_REPOS } from './empty-art.js';
 
 let host = null, ctx = null, repoInfo = null, scan = null, fresh = new Set();
 
@@ -98,7 +99,7 @@ function reposSection() {
       </div>
     </div>
     <div class="rp-sub"><b>Your repos</b>${shown === repos.length ? '' : `<span class="mono muted">${shown} of ${repos.length} shown</span>`}</div>
-    <div class="rp-grid">${repos.map(repoTile).join('') || '<p class="muted rp-none">No repos yet. Add a folder above.</p>'}</div>
+    <div class="rp-grid">${repos.map(repoTile).join('') || `<div class="rp-none">${ART_NO_REPOS}<p class="muted">No repos yet. Add a folder above.</p></div>`}</div>
     ${plain.length ? `<div class="rp-sub"><b>Not git repos yet</b><span class="mono muted">staged can't see these until git is on</span></div>
     <div class="rp-grid">${plain.map(plainTile).join('')}</div>` : ''}
   </section>`;

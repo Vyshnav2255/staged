@@ -5,6 +5,7 @@ import { emojify } from './fluent.js';
 import { bar } from './bar.js';
 import { esc, ago, bytes, api, copy, toast, dShort, dLong, modal } from './ui.js';
 import { sfxClunk, sfxSettle } from './sfx.js';
+import { ART_NO_WEIGHT } from './empty-art.js';
 
 const CATS = ['images', 'css', 'js', 'fonts', 'media'];
 const CAT_LABEL = { images: 'Images', css: 'CSS', js: 'JavaScript', fonts: 'Fonts', media: 'Audio & video' };
@@ -121,7 +122,7 @@ function kindsCard() {
   const weeks = st.weight;
   const head = (right = '') => `<div class="h-head"><h2>Repo weight</h2>${right}</div>`;
   if (!weeks) return `<section class="h-card rw-card">${head()}<div class="loading mono">Weighing…</div>${mediaLine()}</section>`;
-  if (!weeks.length) return `<section class="h-card rw-card">${head()}<p class="muted">No commits in this range.</p>${mediaLine()}</section>`;
+  if (!weeks.length) return `<section class="h-card rw-card">${head()}<div class="h-none">${ART_NO_WEIGHT}<p class="muted">No commits in this range.</p></div>${mediaLine()}</section>`;
   const now = weeks[weeks.length - 1], T = total(now);
   const kinds = CATS.filter((c) => now[c]).sort((a, b) => now[b] - now[a]);
   const pct = (v) => { const p = (v / T) * 100; return p >= 1 ? `${Math.round(p)}%` : '<1%'; };

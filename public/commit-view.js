@@ -8,6 +8,7 @@ import { sfxTick, sfxLand, sfxDrain, sfxApproved, sfxLaser, sfxStamp, sfxTear, s
 import { confirmDialog, modal, toast, ago, api } from './ui.js';
 import { shareSpec } from './receipt-image.js';
 import { MARK, specHtml, receiptSpec, statementSpec, compareUrl, logPush, weekOf } from './receipt.js';
+import { ART_CART_EMPTY as ART_EMPTY, ART_CART_LOADED as ART_LOADED, ART_ALL_CLEAN, ART_ERROR, ART_NO_MATCH } from './empty-art.js';
 const LEAD = /^\s*(?:\p{Extended_Pictographic}|\p{Emoji_Component}|\uFE0F|\u200D)+\s*/u;
 
 // Commit workspace: uncommitted files, grouped into suggested commits.
@@ -16,25 +17,7 @@ const compact = (n) => (n >= 10000 ? (n / 1000).toFixed(0) + 'k' : n >= 1000 ? (
 const STATUS = { A: 'Added', M: 'Modified', D: 'Deleted', R: 'Renamed', U: 'Conflict' };
 
 // Empty-state art: the cart, loaded (everything committed, waiting to push) and empty (nothing to push).
-const ART_LOADED = `<svg class="cart-art" viewBox="0 0 160 120" aria-hidden="true">
-  <path class="ca-d" d="M20 100H140"/>
-  <rect class="ca-f" x="85" y="19" width="12" height="11" rx="1.5"/>
-  <rect class="ca-f" x="54" y="24" width="24" height="26" rx="2"/><path class="ca-l" d="M66 24v8"/>
-  <rect class="ca-f" x="82" y="30" width="18" height="20" rx="2"/><path class="ca-l" d="M86 36h6"/>
-  <rect class="ca-f" x="103" y="35" width="11" height="15" rx="1.5"/>
-  <path class="ca-f" d="M44 44H120L112 76H54Z"/><path class="ca-l" d="M26 36H38L44 44"/>
-  <path class="ca-l ca-m" d="M47.5 55H117.2M51 66H114.5M63 44L66 76M82 44V76M101 44L98 76"/><path class="ca-l" d="M54 76L57 87H108"/>
-  <circle class="ca-f" cx="63" cy="92" r="5"/><circle class="ca-f" cx="103" cy="92" r="5"/>
-  <g class="ca-swing"><path class="ca-l" d="M32 36v7"/><rect class="ca-f" x="25" y="43" width="14" height="17" rx="2.5"/><path class="ca-g" d="M28.5 52l2.5 2.5l4.5-5"/></g>
-</svg>`;
-const ART_EMPTY = `<svg class="cart-art" viewBox="0 0 160 120" aria-hidden="true">
-  <path class="ca-d" d="M20 100H140"/>
-  <g class="ca-bob"><rect class="ca-ghost" x="69" y="10" width="26" height="22" rx="2.5"/><path class="ca-l ca-m" d="M82 17v8M78 21h8"/></g>
-  <path class="ca-f" d="M44 44H120L112 76H54Z"/><path class="ca-l" d="M26 36H38L44 44"/>
-  <path class="ca-l ca-m" d="M47.5 55H117.2M51 66H114.5M63 44L66 76M82 44V76M101 44L98 76"/>
-  <path class="ca-l" d="M54 76L57 87H108"/>
-  <circle class="ca-f" cx="63" cy="92" r="5"/><circle class="ca-f" cx="103" cy="92" r="5"/>
-</svg>`;
+// The cart drawings (two-ink print) live in empty-art.js with the other empty states.
 const GITMOJI = [
   ['✨', 'feat', 'New feature'], ['🎉', 'feat', 'Big milestone'], ['💄', 'style', 'UI and styles'], ['💫', 'style', 'Animations'],
   ['🎨', 'style', 'Structure and format'], ['🍱', 'chore', 'Assets'], ['🐛', 'fix', 'Bug fix'], ['🚑️', 'fix', 'Hotfix'],
@@ -281,7 +264,7 @@ function drawAll() {
     ? `<div class="cm-repos">${dirty.map((r) => `<button class="cm-repo" data-pick="${esc(r.name)}">
         <span class="feat-name">${esc(r.name)}</span><span class="mono muted">${r.dirty} uncommitted file${r.dirty > 1 ? 's' : ''}</span>${icon('ArrowRight01', 14)}
       </button>`).join('')}</div>`
-    : `<div class="empty"><h3>Everything is committed</h3><p>None of your repos has uncommitted changes.</p></div>`;
+    : `<div class="empty">${ART_ALL_CLEAN}<h3>Everything is committed</h3><p>None of your repos has uncommitted changes.</p></div>`;
 }
 
 function fileRow(p, g) {
@@ -471,7 +454,7 @@ function draw() {
   remember();
   if (!host || !ctx || ctx.view !== 'commit' || ctx.repo === 'all') return paintPanel();
   if (cs.loading && !cs.data) { host.innerHTML = '<div class="loading mono">Reading changes…</div>'; return; }
-  if (cs.error && !cs.data) { host.innerHTML = `<div class="empty"><h3>Couldn't read changes</h3><p>${esc(cs.error)}</p></div>`; return; }
+  if (cs.error && !cs.data) { host.innerHTML = `<div class="empty">${ART_ERROR}<h3>Couldn't read changes</h3><p>${esc(cs.error)}</p></div>`; return; }
   const d = cs.data;
   const total = d.files.length;
   const q = (ctx.q || '').toLowerCase();

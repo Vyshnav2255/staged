@@ -1,6 +1,7 @@
 // ⌘K: jump to a repo, a view, an action or a commit.
 import { esc } from './ui.js';
 import { exitFallbackMs } from './motion.js';
+import { MINI_SEARCH } from './empty-art.js';
 
 let wrap = null, items = [], sel = 0, getItems = null, returnFocus = null, shellWasInert = false;
 
@@ -86,7 +87,7 @@ function paint() {
     lastGroup = it.group;
     return `${head}<div id="palette-option-${i}" class="pal-item ${i === sel ? 'is-sel' : ''}" data-i="${i}" role="option" aria-selected="${i === sel}">
       <span class="pal-label">${esc(it.label)}</span>${it.hint ? `<span class="pal-hint mono">${esc(it.hint)}</span>` : ''}</div>`;
-  }).join('') : '<div class="pal-empty muted">Nothing matches</div>';
+  }).join('') : `<div class="pal-empty muted">${MINI_SEARCH}<span>Nothing matches</span></div>`;
   const input = wrap.querySelector('.pal-input');
   if (items.length) input.setAttribute('aria-activedescendant', `palette-option-${sel}`);
   else input.removeAttribute('aria-activedescendant');

@@ -5,6 +5,7 @@ import { icon } from './icons.js';
 import { esc, modal, toast, api, ago as since } from './ui.js';
 import { sfxApproved, sfxDrain, sfxClunk, warmHum, sfxError, sfxKey, sfxOpen, sfxCopy } from './sfx.js';
 import { leave } from './motion.js';
+import { ART_NO_COMMANDS } from './empty-art.js';
 
 const cache = new Map(); // repo -> { commands, jobs }
 const q = (repo) => `repo=${encodeURIComponent(repo)}`;
@@ -107,7 +108,7 @@ export function openRun(repo) {
   const body = () => {
     if (!d) return '<p class="muted">Reading this project…</p>';
     const [first, ...rest] = d.commands;
-    return `${first ? deck(first) : `<p class="rn-empty">staged didn't find any commands here. Add the one you use below.</p>`}
+    return `${first ? deck(first) : `<div class="rn-empty">${ART_NO_COMMANDS}<p>staged didn't find any commands here. Add the one you use below.</p></div>`}
       ${rest.length ? `<p class="ps-h rn-h">More commands</p><div class="rn-list">${rest.map(row).join('')}</div>` : ''}
       ${adding ? `<form class="rn-add" data-rn-form>
           <label class="field"><span>Command</span><input class="mono" name="cmd" placeholder="npm run dev" spellcheck="false" autofocus></label>
