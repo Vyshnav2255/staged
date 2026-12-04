@@ -573,7 +573,7 @@ async function regroup() {
     cs.off.clear(); cs.hunksOff.clear();
     toast(`Regrouped into ${data.groups.length} suggested commit${data.groups.length === 1 ? '' : 's'}`);
   } catch (error) {
-    toast(`Couldn't regroup: ${error.message}`);
+    toast(`Couldn’t regroup: ${error.message}`, { type: 'error' });
   } finally {
     cs.grouping = false; draw();
   }
@@ -593,7 +593,7 @@ async function discard(what, el) {
 function undoDiscard() {
   return run('undo', async () => {
     const r = await api(`/api/changes/discard-undo?repo=${encodeURIComponent(cs.repo)}`, {});
-    toast(`Brought back ${r.restored} file${r.restored > 1 ? 's' : ''}`);
+    toast(`Brought back ${r.restored} file${r.restored > 1 ? 's' : ''}`, { type: 'success' });
   });
 }
 
@@ -987,7 +987,7 @@ function onPanelClick(e) {
   if (t('[data-cmp-close]')) { if (P.mode === 'review') { P.mode = null; P.order = []; } P.pushed = null; if (demo) demo = null; else closedRepos.add(route.repo); paintPanel(); return onCommitView() ? draw() : undefined; }
   if ((b = t('[data-rcpt-save]')) && curSheet()) {
     b.disabled = true;
-    return shareSpec(curSheet().spec).then(({ copied }) => toast(copied ? 'Saved to Downloads and copied. Paste it into a post.' : 'Saved to Downloads'), (err) => toast(err.message)).finally(() => { b.disabled = false; });
+    return shareSpec(curSheet().spec).then(({ copied }) => toast(copied ? 'Saved to Downloads and copied. Paste it into a post.' : 'Saved to Downloads'), (err) => toast(err.message, { type: 'error' })).finally(() => { b.disabled = false; });
   }
   if (t('[data-cmp-cancel]')) { P.mode = null; P.order = []; paintPanel(); return draw(); }
   if (t('[data-cmp-go]')) return makeAll();
@@ -1066,9 +1066,9 @@ async function addAllMissing() {
 export async function renameLast(repo = cartKey(), onDone) {
   if (!repo || repo === 'all') return toast('Open a repo first');
   let h;
-  try { h = await api(`/api/changes/head?repo=${encodeURIComponent(repo)}`); } catch (e) { return toast(e.message); }
+  try { h = await api(`/api/changes/head?repo=${encodeURIComponent(repo)}`); } catch (e) { return toast(e.message, { type: 'error' }); }
   if (!h.sha) return toast('This repo has no commits yet');
-  if (!h.renamable) return toast('Only the newest pushed commit can be renamed');
+  if (!h.renamable) return toast('Only the newest pushed commit can be renamed', { type: 'warning' });
   const m = modal({
     title: 'Rename last commit',
     body: `<label class="field"><span>Message <em class="muted mono">${esc(h.sha.slice(0, 7))}</em></span><input data-rn value="${esc(h.subject)}" spellcheck="true" autofocus></label>
@@ -1085,11 +1085,11 @@ export async function renameLast(repo = cartKey(), onDone) {
     yes.disabled = true; yes.textContent = h.pushed ? 'Updating remote…' : 'Renaming…';
     try {
       await api(`/api/changes/rename?repo=${encodeURIComponent(repo)}`, { sha: h.sha, message, pushed: h.pushed });
-      m.close(); toast(h.pushed ? 'Renamed, and the remote is updated' : 'Renamed');
+      m.close(); toast(h.pushed ? 'Renamed, and the remote is updated' : 'Renamed', { type: 'success' });
       onDone?.();
       await refreshOutgoing();
       if (onCommitView() && cs.repo === repo) loadChanges(cs.repo, { keep: true });
-    } catch (e) { yes.disabled = false; yes.textContent = h.pushed ? 'Rename and update remote' : 'Rename'; toast(e.message); }
+    } catch (e) { yes.disabled = false; yes.textContent = h.pushed ? 'Rename and update remote' : 'Rename'; toast(e.message, { type: 'error' }); }
   };
   yes.onclick = save;
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); save(); } });
@@ -1158,7 +1158,7 @@ async function pushNow(btn) {
     try { localStorage.setItem(k, String(no)); } catch {}
     if (!practice) logPush(R);
     return true;
-  }, (e) => { toast(e.message); return false; });
+  }, (e) => { toast(e.message, { type: 'error' }); return false; });
   P.pushed = R;
   panelEl?.classList.remove('is-sending');
   paintPanel();

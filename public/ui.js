@@ -27,25 +27,39 @@ export async function api(path, body) {
 
 let toastT;
 // A short note at the bottom. With an action (like Undo) it stays a little longer and has a button.
-export function toast(msg, { action, onAction, ms } = {}) {
+// busy: a spinner leads the text and the toast stays up until the next toast replaces it.
+// Toasts say what kind of news they are: a tinted tile with an icon and a thin edge in the same colour.
+// success = brand green, error = red, warning = amber, info = sky, neutral = stone. Most callers pass
+// `type`; a plain message is neutral, and one that starts "Couldn’t…" reads as an error.
+const TOAST_ICON = { success: 'Tick02', error: 'Cancel01', warning: 'Alert02', info: 'InformationCircle', neutral: 'Tick02' };
+export function toast(msg, { action, onAction, ms, busy = false, type } = {}) {
   const t = document.getElementById('toast');
-  t.textContent = msg;
-  t.classList.toggle('has-action', !!action);
+  const kind = busy ? 'busy' : type || (/^(couldn|could not|can.t |failed|something went wrong)/i.test(String(msg)) ? 'error' : 'neutral');
+  t.className = `toast is-${kind}${action ? ' has-action' : ''}`;
+  t.setAttribute('role', kind === 'error' || kind === 'warning' ? 'alert' : 'status');
+  t.textContent = '';
+  const tile = document.createElement('span');
+  tile.className = 'toast-tile'; tile.setAttribute('aria-hidden', 'true');
+  tile.innerHTML = busy ? '<span class="toast-spin"></span>' : icon(TOAST_ICON[kind], 15);
+  const text = document.createElement('span');
+  text.className = 'toast-tx'; text.textContent = msg;
+  t.append(tile, text);
   if (action) {
     const b = document.createElement('button');
-    b.className = 'toast-btn'; b.type = 'button'; b.textContent = action;
+    b.className = 'toast-btn'; b.type = 'button';
+    b.innerHTML = (/^undo$/i.test(action) ? icon('Undo02', 13) : '') + '<span></span>';
+    b.lastChild.textContent = action;
     b.addEventListener('click', () => { hide(); onAction?.(); }, { once: true });
     t.append(b);
   }
   t.hidden = false;
-  t.classList.remove('is-out');
   clearTimeout(toastT);
   const hide = () => { clearTimeout(toastT); t.classList.add('is-out'); toastT = setTimeout(() => (t.hidden = true), MS.close + 50); };
-  toastT = setTimeout(hide, ms || (action ? 6000 : 2200));
+  if (!busy) toastT = setTimeout(hide, ms || (action ? 6000 : kind === 'error' || kind === 'warning' ? 4200 : 2200));
 }
 
 export function copy(text, msg = 'Copied') {
-  return navigator.clipboard.writeText(text).then(() => toast(msg), () => toast("Couldn't copy"));
+  return navigator.clipboard.writeText(text).then(() => toast(msg, { type: 'info' }), () => toast('Couldn’t copy', { type: 'error' }));
 }
 
 // Modal: returns { el, close }. `wide` for drawers with more content.

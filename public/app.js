@@ -823,7 +823,7 @@ function notes(id) {
     md += `\n### ${NOTES_LABEL[t]}\n`;
     for (const c of cs) md += `- ${c.text || c.subject}${state.repo === 'all' ? ` (${c.repo})` : ''} \`${c.sha.slice(0, 7)}\`\n`;
   }
-  navigator.clipboard.writeText(md).then(() => toast('Release notes copied'), () => toast("Couldn't copy"));
+  navigator.clipboard.writeText(md).then(() => toast('Release notes copied'), () => toast('Couldn’t copy', { type: 'error' }));
 }
 // ---------- events ----------
 $('#searchIcon').innerHTML = icon('Search01', 15);

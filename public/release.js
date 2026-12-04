@@ -105,7 +105,7 @@ export function openRelease(repo, onDone) {
       onDone && onDone();
     } catch (err) {
       btn.disabled = false; btn.innerHTML = `${icon('Rocket01', 14)}Create release`;
-      toast(err.message);
+      toast(err.message, { type: 'error' });
     }
   };
 }
@@ -135,8 +135,8 @@ export function openChangelog(repo, onDone) {
   });
   m.el.querySelector('[data-copymd]').onclick = () => copy(md, 'Changelog copied');
   m.el.querySelector('[data-write]').onclick = async () => {
-    try { await api(`/api/x/changelog?repo=${encodeURIComponent(repo.name)}`, { file: 'CHANGELOG.md', markdown: md }); m.close(); toast('Wrote CHANGELOG.md'); onDone && onDone(); }
-    catch (err) { toast(err.message); }
+    try { await api(`/api/x/changelog?repo=${encodeURIComponent(repo.name)}`, { file: 'CHANGELOG.md', markdown: md }); m.close(); toast('Wrote CHANGELOG.md', { type: 'success' }); onDone && onDone(); }
+    catch (err) { toast(err.message, { type: 'error' }); }
   };
 }
 

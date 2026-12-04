@@ -114,7 +114,7 @@ const scanRow = () => `<div class="set-scan ${scan.found != null ? 'is-done' : '
 async function post(body) {
   const r = await fetch('/api/repos/manage', { method: 'POST', headers: { 'content-type': 'application/json', 'x-changes': '1' }, body: JSON.stringify(body) });
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) { toast(j.error || "Couldn't change that"); return null; }
+  if (!r.ok) { toast(j.error || 'Couldn’t change that', { type: 'error' }); return null; }
   return j;
 }
 async function manage(body) {
@@ -186,7 +186,7 @@ async function onClick(e) {
     b.disabled = true;
     try {
       const r = await fetch('/api/repos/pick', { method: 'POST', headers: { 'content-type': 'application/json', 'x-changes': '1' }, body: JSON.stringify({ kind: b.dataset.pick }) }).then((x) => x.json());
-      if (r.error) toast(r.error);
+      if (r.error) toast(r.error, { type: 'error' });
       else if (r.path) await addPath(r.path);
     } finally { b.disabled = false; }
     return;

@@ -369,7 +369,7 @@ async function shrink(paths) {
     const r = await api('/api/shrink/setup', {}).catch((e) => ({ sharp: false, error: e.message }));
     sh.setup = false;
     sh.tools = await api('/api/shrink/status').catch(() => sh.tools);
-    if (!r.sharp) { sh.busy.clear(); toast(`Couldn't get the image tools: ${r.error}`); draw(); return; }
+    if (!r.sharp) { sh.busy.clear(); toast(`Couldn’t get the image tools: ${r.error}`, { type: 'error' }); draw(); return; }
   }
   const id = sh.last?.id || Date.now().toString(36);
   for (const p of paths) {
@@ -400,7 +400,7 @@ async function undo() {
   if (!sh.last) return;
   const repo = st.repo;
   try { const r = await api('/api/shrink/undo', { repo, run: sh.last.id }); toast(`Put back ${r.undone} file${r.undone === 1 ? '' : 's'}.`); }
-  catch (e) { toast(e.message); }
+  catch (e) { toast(e.message, { type: 'error' }); }
   sh.last = null; sh.done = new Map(); sh.fresh = null; ticks.clear();
   ctx.onChange?.();
   load();

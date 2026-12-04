@@ -34,7 +34,7 @@ export async function loadRun(repo) {
   catch { return null; }
 }
 export async function runCommand(repo, id) {
-  try { await api(`/api/run/start?${q(repo)}`, { id }); } catch (e) { return toast(e.message); }
+  try { await api(`/api/run/start?${q(repo)}`, { id }); } catch (e) { return toast(e.message, { type: 'error' }); }
   await loadRun(repo);
 }
 
@@ -158,7 +158,7 @@ export function openRun(repo) {
   const tick = async () => { d = (await loadRun(repo)) || d; if (!m.el.isConnected) warmHum(false); if (m.el.isConnected) { paint(); clearTimeout(timer); timer = setTimeout(tick, running(repo).length ? 1000 : 4000); } };
   if (d) paint();
   tick();
-  const act = async (fn) => { try { const r = await fn(); if (r?.commands) d.commands = r.commands; } catch (e) { toast(e.message); } d = (await loadRun(repo)) || d; paint(); clearTimeout(timer); timer = setTimeout(tick, 1000); };
+  const act = async (fn) => { try { const r = await fn(); if (r?.commands) d.commands = r.commands; } catch (e) { toast(e.message, { type: 'error' }); } d = (await loadRun(repo)) || d; paint(); clearTimeout(timer); timer = setTimeout(tick, 1000); };
   m.el.addEventListener('click', (e) => {
     const t = (s) => e.target.closest(s); let b;
     if ((b = t('[data-rn-go]'))) { const id = b.dataset.rnGo; logOf = id; stuck = true; sfxClunk(); warmHum(true); return act(() => api(`/api/run/start?${q(repo)}`, { id })); }
@@ -167,7 +167,7 @@ export function openRun(repo) {
     if ((b = t('[data-rn-copy]'))) {
       const c = d.commands.find((x) => x.id === b.dataset.rnCopy), j = c && jobOf(c.id); if (!j) return;
       const lab = b.querySelector('span'), was = lab.textContent;
-      return navigator.clipboard.writeText(report(c, j)).then(() => { sfxCopy(); b.classList.add('is-done'); b.firstElementChild.outerHTML = icon('Tick02', 12); lab.textContent = 'Copied'; setTimeout(() => { if (!b.isConnected) return; b.classList.remove('is-done'); b.firstElementChild.outerHTML = icon('Copy01', 12); lab.textContent = was; }, 1600); }, () => toast("Couldn't copy"));
+      return navigator.clipboard.writeText(report(c, j)).then(() => { sfxCopy(); b.classList.add('is-done'); b.firstElementChild.outerHTML = icon('Tick02', 12); lab.textContent = 'Copied'; setTimeout(() => { if (!b.isConnected) return; b.classList.remove('is-done'); b.firstElementChild.outerHTML = icon('Copy01', 12); lab.textContent = was; }, 1600); }, () => toast('Couldn’t copy', { type: 'error' }));
     }
     if ((b = t('[data-rn-log]'))) { logOf = logOf === b.dataset.rnLog ? null : b.dataset.rnLog; sfxKey(!!logOf); stuck = true; return paint(); }
     if (t('[data-rn-add]')) { adding = true; paint(); return box().querySelector('[name=cmd]')?.focus(); }
@@ -199,7 +199,7 @@ export function openRun(repo) {
     menu.addEventListener('click', (e) => {
       const b = e.target.closest('[data-m]'); if (!b) return; closeMenu();
       if (b.dataset.m === 'main') return act(() => api(`/api/run/save?${q(repo)}`, { main: c.id }));
-      if (live(jobOf(c.id))) return toast('Stop it first');
+      if (live(jobOf(c.id))) return toast('Stop it first', { type: 'warning' });
       act(() => api(`/api/run/save?${q(repo)}`, { remove: c.id }));
     });
     setTimeout(() => { addEventListener('pointerdown', outside, true); addEventListener('keydown', menuKey, true); });
