@@ -1,15 +1,16 @@
 // Home: anything waiting to be committed, pushed or pulled first, then what's running, then how
 // your week is going and your last six months at a glance. Details live in each repo's own views.
 import { icon } from './icons.js';
+import { emo, emojify } from './fluent.js';
 import { esc, ago, api, hostOf, toast, modal, reducedMotion } from './ui.js';
 import { openStatement } from './commit-view.js';
 import { runningAll } from './run.js';
-import { animate, SPRING } from './motion.js';
+import { animate, SPRING, MS, EASE } from './motion.js';
 
 const DAY = 864e5;
 // Our springs (motion.js): cards glide, new ones rise, cleared ones fold away.
 const GLIDE = SPRING.smooth, RISE = SPRING.smooth;
-let host = null, ctx = null, data = null, loadedAt = 0, painted = '';
+let host = null, ctx = null, data = null, loadedAt = 0, painted = {}, upTick = null;
 let shownCount = -1, clearIsNew = false, busy = false, again = false, dayPanel = null;
 // Each dirty repo's commit plan, from the same grouping rules the Commit screen uses.
 const plans = new Map();
@@ -34,19 +35,20 @@ async function load() {
   loadPlans();
 }
 
+// All plans are read at once and drawn together, so the ledger settles in one move, not one per repo.
 async function loadPlans() {
+  const todo = [];
   for (const r of data?.repos || []) {
     if (!r.dirty) { plans.delete(r.name); continue; }
     const key = `${r.dirty}:${r.oldest}`;
     if (plans.get(r.name)?.key === key) continue;
     plans.set(r.name, { key, loading: true });
-    try {
-      const d = await api(`/api/changes?repo=${encodeURIComponent(r.name)}`);
+    todo.push(api(`/api/changes?repo=${encodeURIComponent(r.name)}`).then((d) => {
       const g = d.groups || [];
       plans.set(r.name, { key, groups: g.map((x) => ({ emoji: x.emoji || '', name: x.gitmoji || x.title || 'Changes', files: (x.files || []).length })) });
-    } catch { plans.set(r.name, { key, failed: true }); }
-    draw();
+    }, () => { plans.set(r.name, { key, failed: true }); }));
   }
+  if (todo.length) { await Promise.all(todo); draw(); }
 }
 
 const dayAt = (base, add = 0) => { const d = new Date(base); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() + add); return d.getTime(); };
@@ -83,7 +85,6 @@ export function homeHeadline() {
   const dirtyRepos = list.filter((r) => r.dirty).length;
   const push = list.reduce((s, r) => s + (r.ahead || 0), 0);
   const pull = list.reduce((s, r) => s + (r.behind || 0), 0);
-  const oldest = Math.min(...list.map((r) => r.oldest || Infinity));
   const title = !list.length ? 'Everything is saved'
     : ready ? `${plural(ready, 'commit')} ready in ${plural(dirtyRepos, 'repo')}`
     : dirtyRepos ? `${plural(list.reduce((s, r) => s + (r.dirty || 0), 0), 'file')} to commit`
@@ -91,7 +92,6 @@ export function homeHeadline() {
   const sub = [];
   if (list.length && (ready || dirtyRepos) && push) sub.push(`${push} waiting to push`);
   if (pull && (ready || dirtyRepos || push)) sub.push(`${pull} to pull`);
-  if (oldest < Infinity) sub.push(`oldest change ${span(oldest)}`);
   if (!list.length) sub.push('every repo is committed and pushed');
   return { title, sub: sub.join(' · ') };
 }
