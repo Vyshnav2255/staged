@@ -15,6 +15,7 @@ import { soundOn, setSound } from './sfx.js';
 import { initSegs, initFluidHover, initMotionSystem, enter, MS, EASE as M_EASE } from './motion.js';
 import { initPalette, open as openPalette } from './palette.js';
 import { openStory, releasePanel, openRelease, openChangelog } from './release.js';
+import { branchButton, openBranchMenu, closeBranchMenu } from './branch.js';
 import { api, hostOf, commitUrl, esc, compact, ago, dShort, dLong, toast, closeDock, syncDock } from './ui.js';
 import { ART_ERROR, ART_NO_RELEASES, ART_NO_MATCH, ART_ALL_CLEAN } from './empty-art.js';
 
@@ -719,6 +720,13 @@ function renderWeight() {
   el.hidden = false;
   mountKinds(el, { ...ctxFor('week'), onWeight: paintStats });
 }
+
+// The branch switcher: after a switch, the repo's history, cart and changes all follow the new branch.
+$('#meta').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-branch-pick]'); if (!b || state.repo === 'all') return;
+  openBranchMenu(b, state.repo, async () => { state.repoState = null; await load(); refreshRepoState(); });
+});
+addEventListener('hashchange', closeBranchMenu);
 
 async function refreshRepoState() {
   if (state.repo === 'all') return;

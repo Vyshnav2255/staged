@@ -2494,6 +2494,46 @@ body:has(.hx) .head-meta, body:has(.hx) .head-meta .home-date { font-family: "Ak
 .md-dock .md-act .sh-btn { height: 26px; }
 .md-link { border: 0; background: none; padding: 0 4px; height: 34px; font: inherit; font-size: 13px; color: var(--ink-2); text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 3px; cursor: pointer; }
 .md-link:hover { color: var(--ink); text-decoration-color: currentColor; }
+/* Branch switcher (2026-11-29, restyled 2026-11-30 to match the app): the branch under a repo's title is a
+   small raised button like Run; its menu is a .cm-menu with the same rows, icon column and search field. */
+.head-meta .br-pick { display: inline-flex; align-items: center; gap: 5px; height: 24px; margin-left: -7px; padding: 0 7px; border: 0; border-radius: 7px; background: none;
+  font: 500 12.5px/1 "Akt", ui-sans-serif, system-ui, sans-serif; color: var(--ink-2); cursor: pointer; transition: background-color var(--dur-quick) var(--ease-quick), color var(--dur-quick) var(--ease-quick); }
+.head-meta .br-pick .ic { color: var(--muted); }
+.head-meta .br-pick:hover, .head-meta .br-pick[aria-expanded="true"] { background: var(--hover); color: var(--ink); }
+.br-menu { max-height: min(460px, calc(100vh - 120px)); overflow: hidden; }
+.br-menu.is-busy { cursor: progress; } .br-menu.is-busy .br-list { opacity: .55; pointer-events: none; }
+.br-find { display: flex; align-items: center; gap: 8px; height: 32px; margin-bottom: 4px; padding: 0 10px; border: .5px solid var(--line-strong); border-radius: 9px; background: var(--surface); color: var(--muted); }
+.br-find:focus-within { border-color: var(--muted); }
+.br-find input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; font: inherit; font-size: 13px; color: var(--ink); }
+.br-menu .br-list { overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 1px; transition: opacity var(--dur-quick) var(--ease-quick); }
+.br-menu .br-row { position: relative; display: flex; align-items: center; border-radius: 8px; }
+.br-menu .br-row:is(:hover, :focus-within) { background: var(--hover); }
+.br-menu .br-row .br-go { flex: 1; min-width: 0; grid-template-columns: 20px minmax(0, 1fr) auto; background: none; }
+.br-menu .br-row .br-go:is(:hover, :focus-visible) { background: none; }
+.br-menu .br-row.is-current .cm-menu-ic { color: var(--logo-box); }
+.br-menu .br-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.br-menu .br-row.is-merged .br-name { color: var(--ink-2); }
+/* The age keeps its slot; a row's tools take that same slot on hover, so nothing sits on top of anything. */
+.br-menu .br-age { min-width: 44px; text-align: right; font-size: 12px; color: var(--muted); white-space: nowrap; transition: opacity var(--dur-quick) var(--ease-quick); }
+.br-menu .br-tools { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); display: flex; gap: 2px; opacity: 0; pointer-events: none; transition: opacity var(--dur-quick) var(--ease-quick); }
+.br-menu .br-row:is(:hover, :focus-within) .br-tools { opacity: 1; pointer-events: auto; }
+.br-menu .br-row:has(.br-tools):is(:hover, :focus-within) :is(.br-age, .br-key) { opacity: 0; }
+.br-menu .br-tools .icon-btn { display: grid; grid-template-columns: none; place-items: center; width: 26px; height: 26px; padding: 0; border-radius: 6px; background: none; box-shadow: none; color: var(--muted); }
+.br-menu .br-tools .icon-btn:is(:hover, :focus-visible) { background: color-mix(in srgb, var(--ink) 7%, transparent); color: var(--ink); }
+.br-menu .br-tools .icon-btn.is-danger:is(:hover, :focus-visible) { color: var(--del); }
+.br-menu .br-row.is-edit { padding: 1px 0; background: none; }
+.br-menu .br-row.is-edit input { flex: 1; min-width: 0; height: 32px; padding: 0 58px 0 38px; border: .5px solid var(--muted); border-radius: 8px; outline: 0; background: var(--surface); font: inherit; font-size: 13px; color: var(--ink); }
+.br-menu .br-row.is-edit .br-edit-ic { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); display: grid; color: var(--muted); pointer-events: none; }
+.br-menu .br-row.is-edit .br-key { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); }
+.br-menu .br-key { justify-self: end; border: .5px solid var(--line-strong); border-radius: 5px; padding: 0 5px; font-size: 11px; line-height: 16px; color: var(--muted); white-space: nowrap; transition: opacity var(--dur-quick) var(--ease-quick); }
+.br-menu .br-make { grid-template-columns: 20px minmax(0, 1fr) auto; }
+.br-menu .br-make .cm-menu-ic { color: var(--ink); }
+.br-menu .br-make b { font-weight: 500; }
+.br-menu .br-sec { margin: 0; }
+.br-empty { padding: 8px; font-size: 12.5px; color: var(--muted); }
+.br-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 4px; padding: 6px 2px 0 8px; border-top: .5px solid var(--line); font-size: 12px; color: var(--muted); }
+.br-foot[hidden] { display: none; }
+.br-foot .text-btn { height: 26px; padding: 0 9px; font-size: 12px; gap: 5px; }
 /* ---------- Two-ink empty states (2026-12-01) ----------
    Same print style as the website's feature cards: a 1.25px dark-green key line
    over off-register inks (lime, mid green, halftone dots) with paper grain.
