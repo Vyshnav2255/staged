@@ -1283,7 +1283,8 @@ body.has-cmp .glance, body.has-cmp #pushBtn, body.has-cmp #meta .is-ahead { disp
 .cmp-titles h3 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 17px; font-weight: 600; letter-spacing: -.02em; line-height: 1.2; }
 .cmp-titles p { margin: 5px 0 0; font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cmp-count { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 6px; background: var(--hover); color: var(--ink-2); box-shadow: inset 0 0 0 .5px var(--line-strong); font: 500 11px/1 "Geist Mono", ui-monospace, monospace; letter-spacing: 0; font-variant-numeric: tabular-nums; }
-.cmp-count.is-bump { animation: fx-land .55s .8s cubic-bezier(.3, 0, .3, 1) both; }
+.cmp-count.is-bump { animation: cmp-bump .5s .12s cubic-bezier(.34, 1.36, .64, 1); }
+@keyframes cmp-bump { 0% { transform: none; } 35% { transform: scale(1.18); } 100% { transform: none; } }
 .cmp-prog { position: absolute; left: 0; right: 0; bottom: -.5px; height: 2px; background: var(--logo-2); transform-origin: left; z-index: 1; }
 
 /* ---------- receipt printer: same surface as the panel, so it reads as part of it ---------- */
@@ -1499,16 +1500,15 @@ body.is-grabbing, body.is-grabbing * { cursor: grabbing !important; user-select:
 @media (prefers-reduced-motion: reduce) { .cm-extra { transition: none; } }
 /* with an emoji, the line under the message starts where the words start */
 .cm-card:has(.cm-subject.has-emoji) .cm-sub { padding-left: 48px; }
-/* hold to push, at rest: on hover the charge peeks in from the left and a soft light runs across, a hint to press and hold */
+/* hold to push, at rest: on hover a soft light runs across once, a hint to press and hold */
 .cmp-foot .cmp-push::before, .cmp-foot .cmp-push::after { content: ""; position: absolute; inset: 0; pointer-events: none; z-index: 0; }
 .cmp-foot .cmp-push::before { background: linear-gradient(90deg, color-mix(in srgb, var(--logo-2) 70%, var(--ink)), var(--logo-2)); transform: scaleX(0); transform-origin: left; opacity: .9; transition: transform .35s cubic-bezier(.23, 1, .32, 1); }
 .cmp-foot .cmp-push::after { background: linear-gradient(100deg, transparent 30%, rgb(255 255 255 / .16) 50%, transparent 70%); transform: translateX(-100%); }
 @media (hover: hover) {
-  .cmp-foot .cmp-push:not(:disabled, .is-charging, .is-approved):hover::before { transform: scaleX(.07); }
-  .cmp-foot .cmp-push:not(:disabled, .is-charging, .is-approved):hover::after { animation: cmp-sheen 1.6s cubic-bezier(.4, 0, .2, 1) .1s infinite; }
+  .cmp-foot .cmp-push:not(:disabled, .is-charging, .is-approved):hover::after { animation: cmp-sheen 1.1s cubic-bezier(.4, 0, .2, 1) .1s 1 both; }
 }
 .cmp-foot .cmp-push.is-charging::before { transition: none; transform: scaleX(0); }
-@keyframes cmp-sheen { 0% { transform: translateX(-100%); } 60%, 100% { transform: translateX(100%); } }
+@keyframes cmp-sheen { 0% { transform: translateX(-100%); } 100% { transform: translateX(100%); } }
 @media (prefers-reduced-motion: reduce) { .cmp-foot .cmp-push::after { display: none; } .cmp-foot .cmp-push::before { transition: none; } }
 /* the floating save and close sit above the paper, which is raised over the printer */
 .cmp-float { position: absolute; display: flex; gap: 6px; padding: 0; background: none; backdrop-filter: none; box-shadow: none; border-radius: 0; top: 14px; right: 14px; z-index: 6; }
@@ -2123,7 +2123,7 @@ svg.mix, svg.group-mix { border-radius: 2px; overflow: hidden; }
 .hv-heat .hm-wrap { display: grid; gap: 4px; align-self: center; }
 .hm-months { display: grid; grid-template-columns: repeat(26, 9px); gap: 2px; height: 12px; font-size: 9.5px; color: var(--muted); }
 .hm-months span { white-space: nowrap; }
-.hv-heat .hm-c[data-day] { cursor: pointer; transition: transform .12s ease; }
+.hv-heat .hm-c[data-day] { cursor: pointer; transition: transform var(--dur-quick, .2s) var(--ease-quick, ease); }
 @media (hover: hover) { .hv-heat .hm-c[data-day]:hover { transform: scale(1.35); } }
 .hv-heat .hm-c.is-picked { outline: 1.5px solid var(--ink); outline-offset: 1px; }
 /* Narrow (or with a panel docked): week and streak stack on the left, the heatmap keeps its size on the right. */
@@ -2328,7 +2328,9 @@ body:has(.hx) .main { max-width: 1240px; }
 .hx-heat .hm-months { display: grid; grid-template-columns: repeat(26, 13px); gap: 3px; font-size: 11px; color: var(--muted); margin-bottom: 6px; height: 14px; }
 .hx-heat .hm { grid-auto-columns: 13px; grid-template-rows: repeat(7, 13px); gap: 3px; }
 .hx-heat .hm-c { width: 13px; height: 13px; aspect-ratio: auto; border-radius: 3px; }
-.hx-heat .hm-c[data-day] { cursor: pointer; }
+.hx-heat .hm-c[data-day] { cursor: pointer; transition: transform var(--dur-quick, .2s) var(--ease-quick, ease), outline-color var(--dur-quick, .2s) ease; }
+@media (hover: hover) { .hx-heat .hm-c[data-day]:hover { transform: scale(1.25); } }
+.hx-heat .hm-c[data-day]:active { transform: scale(1.1); transition-duration: 80ms; }
 .hx-stats { margin: 0; padding: 16px; border-left: var(--dash); display: flex; flex-direction: column; gap: 10px; font-size: 12.5px; }
 .hx-stats div { display: flex; justify-content: space-between; gap: 10px; }
 .hx-stats dt { color: var(--muted); }
@@ -2672,6 +2674,13 @@ img.fe { display: inline-block; width: 1.2em; height: 1.2em; vertical-align: -.2
 .cm-subject .cm-emoji { left: 0; width: 30px; top: 2px; bottom: 2px; padding: 0; display: grid; place-items: center; }
 .cm-subject.has-emoji input { padding-left: 40px; }
 .hx-em img.fe { width: 16px; height: 16px; vertical-align: -3px; }
+
+/* a commit card's Add to cart opens smoothly: the shared button rule above only lists transform and
+   colours, so the width used to snap open in one frame while the label faded in after it */
+.cm-card .cm-add.btn-secondary { transition-property: width, padding, gap, transform, background-color, color, box-shadow; transition-duration: var(--dur-smooth); transition-timing-function: var(--ease-out); }
+.cm-card .cm-add.btn-secondary span { transition-property: max-width, opacity; transition-duration: var(--dur-smooth), .2s; transition-timing-function: var(--ease-out), ease; }
+.cm-card .cm-add.btn-secondary:active:not(:disabled) { transition-duration: var(--dur-smooth), var(--dur-smooth), var(--dur-smooth), .06s, .16s, .16s, .16s; }
+@media (prefers-reduced-motion: reduce) { .cm-card .cm-add.btn-secondary, .cm-card .cm-add.btn-secondary span { transition: none; } }
 
 /* Cart: a file a commit needs sits just above it as a ghost row, tied to it by a dashed line. */
 :root { --warn-ink: #d97706; }
