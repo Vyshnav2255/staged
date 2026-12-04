@@ -35,11 +35,11 @@ export async function check(now = false) {
 
 // For ⌘K: "Check for updates"
 export async function checkNow() {
-  toast('Looking for updates…');
+  toast('Looking for updates…', { type: 'info' });
   const i = await check(true);
-  if (!i) return toast("Couldn't check right now");
+  if (!i) return toast('Couldn’t check right now', { type: 'error' });
   if (i.latest) return openSheet();
-  toast(i.offline ? "Couldn't reach the repo. Try again later." : `You're on the latest version (${i.current})`);
+  toast(i.offline ? 'Couldn’t reach the repo. Try again later.' : `You’re on the latest version (${i.current})`, { type: i.offline ? 'warning' : 'info' });
 }
 
 function paint() {
