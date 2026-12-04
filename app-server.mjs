@@ -221,8 +221,17 @@ async function manageRepos(body) {
     cfg.repos = cfg.repos.filter((d) => d !== dir);
   } else if (body.action === 'init') {
     // Turns a plain folder inside one of your folders into a git repo, so staged can show it.
-    if (!dir || isRepo(dir) || !ROOTS.some((r) => dir.startsWith(r + path.sep))) throw new Error("staged can only start git in a folder inside your folders");
-    await git(dir, ['init']);
+    // With `add` (a folder you picked from Home's New repo), it can be anywhere: staged adds it once git is on.
+    if (body.add && dir && fs.existsSync(dir) && fs.statSync(dir).isDirectory()) {
+      if (dir === os.homedir() || dir === path.parse(dir).root) throw new Error('Pick a project folder, not your whole home folder');
+      if (!isRepo(dir) && holdsRepos(dir)) throw new Error(`${tilde(dir)} already has git repos inside it. Add it as a folder in Settings instead.`);
+      if (!isRepo(dir)) await git(dir, ['init']);
+      if (!cfg.repos.includes(dir) && !ROOTS.some((r) => dir.startsWith(r + path.sep))) cfg.repos.push(dir);
+      cfg.hidden = cfg.hidden.filter((d) => d !== dir);
+    } else {
+      if (!dir || isRepo(dir) || !ROOTS.some((r) => dir.startsWith(r + path.sep))) throw new Error("staged can only start git in a folder inside your folders");
+      await git(dir, ['init']);
+    }
   } else if (body.action === 'ungit') {
     // Stops a folder being a git repo by moving its .git folder to the Trash, never deleting it, so
     // the history can come back (Undo in staged, or Put Back from the Trash). The files stay as they are.
@@ -259,8 +268,8 @@ async function manageRepos(body) {
   repoCache.clear();
 }
 // Opens the computer's own folder picker (a web page only ever gets a folder's name, not its path).
-function pickFolder(repo) {
-  const prompt = repo ? 'Choose a git repo to show in staged' : 'Choose the folder your repos live in';
+function pickFolder(kind) {
+  const prompt = kind === 'repo' ? 'Choose a git repo to show in staged' : kind === 'new' ? 'Choose a folder to turn into a git repo' : 'Choose the folder your repos live in';
   const start = ROOTS[0] || os.homedir();
   const run = (cmd, argv) => new Promise((resolve) => execFile(cmd, argv, { timeout: 300000 }, (err, out) => resolve(err ? (err.code === 1 || /cancel/i.test(String(err.message)) ? { cancelled: true } : { error: "Couldn't open the folder picker. Type the path instead." }) : { path: String(out).trim().replace(/\/$/, '') || undefined, cancelled: !String(out).trim() })));
   if (process.platform === 'darwin') {
@@ -282,7 +291,7 @@ async function repoList() {
     folders: [...ROOTS.map((d) => ({ path: tilde(d), kind: 'folder' })), ...(cfg.repos || []).map((d) => ({ path: tilde(d), kind: 'repo' }))],
     repos: (await listRepos({ all: true })).map((r) => ({ name: r.name, path: tilde(r.dir), hidden: hidden.has(r.dir), logo: !!findLogo(r.dir, r.name) })),
     // Folders right inside your folders that aren't git repos (and hold none), so you can see why they're missing.
-    plain: ROOTS.flatMap((root) => { try { return fs.readdirSync(root, { withFileTypes: true }).filter((e) => e.isDirectory() && !e.name.startsWith('.') && !SKIP.has(e.name)).map((e) => path.join(root, e.name)).filter((d) => !isRepo(d) && !findRepos(d, 2).length).map((d) => ({ name: path.basename(d), path: tilde(d) })); } catch { return []; } }),
+    plain: ROOTS.flatMap((root) => { try { return fs.readdirSync(root, { withFileTypes: true }).filter((e) => e.isDirectory() && !e.name.startsWith('.') && !SKIP.has(e.name)).map((e) => path.join(root, e.name)).filter((d) => !isRepo(d) && !(fs.existsSync(path.join(d, 'HEAD')) && fs.existsSync(path.join(d, 'objects'))) && !findRepos(d, 2).length).map((d) => ({ name: path.basename(d), path: tilde(d) })); } catch { return []; } }),
   };
 }
 
@@ -503,7 +512,7 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/api/repos/pick' && req.method === 'POST') {
       if (req.headers['x-changes'] !== '1') return send(res, 403, '{"error":"Forbidden"}', MIME['.json']);
       const body = await new Promise((r) => { let b = ''; req.on('data', (d) => { b += d; }); req.on('end', () => { try { r(JSON.parse(b || '{}')); } catch { r({}); } }); });
-      return send(res, 200, JSON.stringify(await pickFolder(body.kind === 'repo')), MIME['.json']);
+      return send(res, 200, JSON.stringify(await pickFolder(body.kind)), MIME['.json']);
     }
     if (url.pathname === '/api/repos/manage') {
       if (req.method === 'POST') {

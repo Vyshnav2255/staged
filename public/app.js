@@ -1,5 +1,6 @@
 import { icon } from './icons.js';
 import { emojify } from './fluent.js';
+import { openNewRepo, closeNewRepo } from './newrepo.js';
 import { mountCommit, refreshCommit, setPanelRoute, openPanel, openStatement, renameLast, applyStyle, learnedStyle } from './commit-view.js';
 import { mountTree } from './tree.js';
 import { bar } from './bar.js';
