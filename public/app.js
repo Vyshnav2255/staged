@@ -615,7 +615,7 @@ function renderRelease(list) {
       if (!commits.length && !(s.same && !state.q && !state.off.size)) continue;
       const id = 'r' + hash(r.name + s.name);
       const title = (state.repo === 'all' ? r.name + ' ' : '') + s.name;
-      const open = state.expanded.has(id);
+      const open = state.expanded.has(id) || (!!state.q && commits.length > 0); // a search opens the releases it found something in
       const isNew = s.name === 'Unreleased', latest = !isNew && !seenLatest.has(r.name);
       if (!isNew) seenLatest.add(r.name);
       notesSource.set(id, { title, commits });
@@ -630,6 +630,7 @@ function renderRelease(list) {
     }
   }
   if (rows) html += `<div class="rl-list">${rows}</div>`;
+  else if (state.q) html += emptyState();
   const untagged = repos.length - tagged.length;
   if (state.repo === 'all' && untagged) html += `<p class="note" style="margin-top:0">${untagged} other repos have no tags yet.</p>`;
   return html || emptyState();
@@ -755,7 +756,7 @@ function renderNow() {
   homeEl.hidden = !isHome();
   if (isHome()) { mountHome(homeEl, ctxFor('home')); for (const x of PANE_VIEWS) { const el = document.getElementById('pane-' + x); if (el) el.hidden = true; } return; }
   main.classList.toggle('is-pane', PANE_VIEWS.includes(v));
-  $('#q').placeholder = v === 'commit' ? 'Filter files' : v === 'tree' ? 'Find in tree' : 'Search changes';
+  $('#q').placeholder = state.repo === 'all' && (v === 'commit' || v === 'tree') ? 'Find a repo' : v === 'commit' ? 'Filter files' : v === 'tree' ? 'Find in tree' : 'Search changes';
   // Nothing to search in a repo with no commits yet (unless a search is already typed).
   { const r = state.data.repos.find((x) => x.name === state.repo); $('.search').hidden = !state.q && ['week', 'feature', 'release'].includes(v) && state.repo !== 'all' && !(r?.commits?.length); }
   for (const x of PANE_VIEWS) { const el = document.getElementById('pane-' + x); if (el) el.hidden = x !== v; }
@@ -806,9 +807,17 @@ async function openAboutPane(el) {
 
 function pickRepoPane(el, v) {
   const what = { commit: 'commit changes in', tree: 'see the tree of' }[v];
-  const repos = v === 'commit' ? state.data.repos.filter((r) => r.dirty).sort((a, b) => b.dirty - a.dirty) : state.data.repos;
+  const all = v === 'commit' ? state.data.repos.filter((r) => r.dirty).sort((a, b) => b.dirty - a.dirty) : state.data.repos;
+  // Here the search box finds a repo by name.
+  const q = (state.q || '').trim().toLowerCase();
+  const repos = q ? all.filter((r) => r.name.toLowerCase().includes(q)) : all;
+  if (q && all.length && !repos.length) {
+    el.innerHTML = `<div class="empty">${ART_NO_MATCH}<h3>No repos match</h3><p>None of your ${v === 'commit' ? 'repos with changes' : 'repos'} is called “${esc(state.q.trim())}”. Here the search looks at repo names.</p></div>`;
+    el.onclick = null;
+    return;
+  }
   el.innerHTML = repos.length ? `<p class="note">Pick a repo to ${what}.</p><div class="cm-repos">${repos.map((r) => `<button class="cm-repo" data-pickrepo="${esc(r.name)}">
-      <span class="feat-name">${esc(r.name)}</span><span class="mono muted">${v === 'commit' ? `${r.dirty} uncommitted file${r.dirty > 1 ? 's' : ''}` : `${fmt.format(r.commits.length)} commits · ${r.last ? ago(r.last) : ''}`}</span>${icon('ArrowRight01', 14)}
+      <span class="feat-name">${hit(r.name)}</span><span class="mono muted">${v === 'commit' ? `${r.dirty} uncommitted file${r.dirty > 1 ? 's' : ''}` : `${fmt.format(r.commits.length)} commits · ${r.last ? ago(r.last) : ''}`}</span>${icon('ArrowRight01', 14)}
     </button>`).join('')}</div>` : `<div class="empty">${ART_ALL_CLEAN}<h3>Everything is committed</h3><p>None of your repos has uncommitted changes.</p></div>`;
   el.onclick = (e) => { const b = e.target.closest('[data-pickrepo]'); if (b) { el.onclick = null; state.repo = b.dataset.pickrepo; render(); refreshRepoState(); } };
 }

@@ -9,6 +9,21 @@ import { confirmDialog, modal, toast, ago, api } from './ui.js';
 import { shareSpec } from './receipt-image.js';
 import { MARK, specHtml, receiptSpec, statementSpec, compareUrl, logPush, weekOf } from './receipt.js';
 import { ART_CART_EMPTY as ART_EMPTY, ART_CART_LOADED as ART_LOADED, ART_ALL_CLEAN, ART_ERROR, ART_NO_MATCH } from './empty-art.js';
+
+// The header search filters this screen: a commit whose message matches shows whole, otherwise
+// only its matching files show, with a row saying how many more it holds.
+const qNow = () => (ctx?.q || '').trim().toLowerCase();
+const qHit = (text) => {
+  const t = esc(text), q = qNow();
+  if (q.length < 2) return t;
+  return t.replace(new RegExp(`(${esc(q).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`, 'gi'), '<mark class="q-hit">$1</mark>');
+};
+function clearSearch() { const el = document.getElementById('q'); if (el) { el.value = ''; el.dispatchEvent(new Event('input', { bubbles: true })); el.focus(); } }
+function shownFiles(g) {
+  const files = g.files.filter((p) => cs.files.has(p)), q = qNow();
+  if (!q || subjectFor(g).toLowerCase().includes(q)) return files;
+  return files.filter((p) => p.toLowerCase().includes(q) || (cs.files.get(p)?.from || '').toLowerCase().includes(q));
+}
 const LEAD = /^\s*(?:\p{Extended_Pictographic}|\p{Emoji_Component}|\uFE0F|\u200D)+\s*/u;
 
 // Commit workspace: uncommitted files, grouped into suggested commits.
@@ -288,7 +303,7 @@ function fileRow(p, g) {
     <button class="cm-grip" data-moveopen="${esc(p)}" data-g="${esc(g.id)}" aria-haspopup="menu" title="Drag to another commit, or click to pick one" aria-label="Move ${esc(base)} to another commit"><i></i></button>
     <label class="cm-check" title="${on ? 'Leave out of this commit' : 'Include in this commit'}"><input type="checkbox" data-file="${esc(p)}" data-g="${esc(g.id)}" ${on ? 'checked' : ''}><span></span></label>
     <span class="cm-status s-${f.status}" title="${STATUS[f.status] || f.status}${f.untracked ? ' (new file)' : ''}">${f.status}</span>
-    <button class="cm-path" data-diff="${esc(p)}" data-g="${esc(g.id)}" aria-expanded="${open}" title="${esc(f.from ? `${f.from} → ${p}` : p)}"><span class="dir">${esc(dirn)}</span>${esc(base)}</button>
+    <button class="cm-path" data-diff="${esc(p)}" data-g="${esc(g.id)}" aria-expanded="${open}" title="${esc(f.from ? `${f.from} → ${p}` : p)}"><span class="dir">${qHit(dirn)}</span>${qHit(base)}</button>
     <span class="cm-extra">
       ${warn.map((w) => `<span class="chip ${w.level === 'high' ? 'is-bad' : w.level === 'mid' ? 'is-warn' : ''}" title="${esc(w.text)}">${icon('Alert02', 12)}${esc(w.text)}</span>`).join('')}
       ${hk.length && (all.length > 1 || split) ? `<button class="chip is-btn ${offN || split ? 'is-on' : ''}" data-chunks="${esc(p)}" data-g="${esc(g.id)}" aria-expanded="${hOpen}" title="${split ? `This commit takes ${hk.length} of the file's ${all.length} chunks; the rest are in other commits. Click to pick.` : 'Pick which chunks of this file go in'}">${split || offN ? `${hk.length - offN} of ${all.length} chunks` : `${all.length} chunks`}</button>` : ''}
@@ -453,6 +468,7 @@ function safePill(g) {
 }
 function card(g, i) {
   const files = g.files.filter((p) => cs.files.has(p));
+  const shown = shownFiles(g);
   const picked = files.filter((p) => isOn(g, p));
   const add = picked.reduce((s, p) => s + (viewOf(g, p)?.add || 0), 0);
   const del = picked.reduce((s, p) => s + (viewOf(g, p)?.del || 0), 0);
@@ -500,8 +516,8 @@ function draw() {
   if (cs.error && !cs.data) { host.innerHTML = `<div class="empty">${ART_ERROR}<h3>Couldn't read changes</h3><p>${esc(cs.error)}</p></div>`; return; }
   const d = cs.data;
   const total = d.files.length;
-  const q = (ctx.q || '').toLowerCase();
-  const groups = q ? cs.groups.filter((g) => subjectFor(g).toLowerCase().includes(q) || g.files.some((p) => p.toLowerCase().includes(q))) : cs.groups;
+  const q = qNow();
+  const groups = q ? cs.groups.filter((g) => shownFiles(g).length) : cs.groups;
   const commitable = cs.groups.filter((g) => g.files.some((p) => isOn(g, p)));
   const add = d.files.reduce((s, f) => s + f.add, 0), del = d.files.reduce((s, f) => s + f.del, 0);
   if (cs.banner && !cs.banner.t) cs.banner.t = Date.now();
@@ -523,7 +539,7 @@ function draw() {
   paintHost(`${banner}
     <div class="cm-bar">
       <div class="cm-summary">
-        <h2>${cs.groups.length} commit${cs.groups.length > 1 ? 's' : ''} ready</h2>
+        <h2>${q ? `${groups.length} of ${cs.groups.length} commit${cs.groups.length > 1 ? 's' : ''} match` : `${cs.groups.length} commit${cs.groups.length > 1 ? 's' : ''} ready`}</h2>
         <p class="mono">${total} changed file${total > 1 ? 's' : ''} · <span class="a">+${compact(add)}</span> <span class="d">−${compact(del)}</span>${cs.grouping ? ' · sorting…' : ''}</p>
       </div>
       <div class="cm-tools">
@@ -532,7 +548,7 @@ function draw() {
       </div>
     </div>
     ${cs.error ? `<div class="cm-banner is-error"><span>${esc(cs.error)}</span></div>` : ''}
-    <div class="cm-list">${groups.map((g) => card(g, cs.groups.indexOf(g))).join('')}<div class="cm-newdrop" data-drop="__new">${icon('Add01', 14)}Drop here for a new commit</div></div>`);
+    ${q && !groups.length ? `<div class="empty cm-nomatch">${ART_NO_MATCH}<h3>No files match</h3><p>Nothing in these ${cs.groups.length} commit${cs.groups.length > 1 ? 's' : ''} matches “${esc(ctx.q.trim())}”. Search looks at file names and commit messages.</p><button class="text-btn bordered" data-clearq>Clear search</button></div>` : `<div class="cm-list">${groups.map((g) => card(g, cs.groups.indexOf(g))).join('')}${q ? '' : `<div class="cm-newdrop" data-drop="__new">${icon('Add01', 14)}Drop here for a new commit</div>`}</div>`}`);
 }
 
 // Redraws that would change nothing leave the page alone, so animations in flight keep going.
@@ -1246,6 +1262,7 @@ function onClick(e) {
   const t = (s) => e.target.closest(s);
   let b;
   if ((b = t('[data-pick]'))) return ctx.pickRepo(b.dataset.pick);
+  if (t('[data-clearq]')) return clearSearch();
   if ((b = t('[data-format]'))) {
     const f = b.dataset.format;
     for (const g of cs.groups) if (g.edited != null && g.editedFormat !== f) g.edited = null;

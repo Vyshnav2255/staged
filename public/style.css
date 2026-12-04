@@ -2664,6 +2664,20 @@ body:has(.hx) .head-meta, body:has(.hx) .head-meta .home-date { font-family: "Ak
 .h-none .ink-art { margin-bottom: 4px; }
 .h-none p { margin: 0; }
 
+/* ---------- Search, round 2 ---------- */
+/* Commit: the files a search leaves out are counted on one quiet row; clicking it clears the search. */
+.cm-qmore { display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 18px; border: 0; background: none; color: var(--muted); font-size: 12px; text-align: left; cursor: pointer; transition: color .15s ease; }
+.cm-qmore:hover { color: var(--ink); }
+.cm-qmore svg { flex: none; opacity: .7; }
+.cm-nomatch .text-btn { margin: 12px auto 0; }
+.cm-path mark.q-hit, .cm-repo mark.q-hit { margin: 0; padding: 0; }
+/* Tree: how many commits match, and a jump to each. */
+.t-qbar { display: flex; align-items: center; gap: 8px; margin-left: auto; color: var(--muted); font-size: 12px; }
+.t-qbar .icon-btn { width: 26px; height: 26px; }
+.t-row.is-dim .t-text { opacity: .45; }
+.t-row.is-hit .t-text { background: none; }
+.t-row.is-current { background: color-mix(in srgb, var(--logo-1) 14%, transparent); }
+
 /* Fluent Color emoji: pictures for the gitmoji set, sized to sit in the text line */
 img.fe { display: inline-block; width: 1.2em; height: 1.2em; vertical-align: -.24em; object-fit: contain; user-select: none; -webkit-user-drag: none; }
 .emo img.fe { width: 22px; height: 22px; vertical-align: 0; }
