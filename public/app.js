@@ -2,7 +2,7 @@ import { icon } from './icons.js';
 import { emojify } from './fluent.js';
 import { openNewRepo, closeNewRepo } from './newrepo.js';
 import { openGithub, closeGithub, githubButton } from './github.js';
-import { mountCommit, refreshCommit, setPanelRoute, openPanel, openStatement, renameLast, applyStyle, learnedStyle } from './commit-view.js';
+import { mountCommit, refreshCommit, setPanelRoute, openPanel, refreshCart, openStatement, renameLast, applyStyle, learnedStyle } from './commit-view.js';
 import { mountTree } from './tree.js';
 import { bar } from './bar.js';
 import { mountKinds, openMedia, weightSummary, weightSeries, primeWeight } from './health.js';
@@ -1027,7 +1027,7 @@ new ResizeObserver(([e]) => {
   chartW = w; clearTimeout(rT);
   rT = setTimeout(() => state.data && !$('#chart').closest('[hidden]') && renderChart(visible()), 60);
 }).observe($('#chart'));
-addEventListener('focus', () => { if (state.data) { load(false); if (state.view === 'commit') refreshCommit(); } });
+addEventListener('focus', () => { if (state.data) { load(false); if (state.view === 'commit') refreshCommit(); else refreshCart(); } });
 
 readHash();
 refreshRepoState();

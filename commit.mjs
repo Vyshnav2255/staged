@@ -6,7 +6,7 @@ import path from 'node:path';
 import { factsFor, kindOf, isAsset, assetSubject, commonDir, topicOf, thingFor, nameOf, list, aboutOf, contextsOf } from './writer.mjs';
 import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
-import { groupNeeds, readSafetyContext, pushSafety } from './safety.mjs';
+import { groupNeeds, readSafetyContext, pushSafety, diffHunks } from './safety.mjs';
 import { indexHistory, cochangeFor, buildTermIndex, historyStyle, styleAcrossRepos, repoIdForPath, CONFIDENCE_TARGET } from './feature-index.mjs';
 
 const MAX_DIFF = 12000;        // chars of diff kept per file for the UI

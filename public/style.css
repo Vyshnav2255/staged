@@ -2068,10 +2068,18 @@ svg.mix, svg.group-mix { border-radius: 2px; overflow: hidden; }
 .cmp-item.is-out .sp-pill { margin-top: 1px; }
 .sp-why { grid-column: 2 / -1; margin-top: 2px; font: 400 11.5px/1.35 Akt, ui-sans-serif, system-ui, sans-serif; color: #b45309; }
 .sp-why.is-note { color: var(--muted); }
-.sp-sum { display: flex; align-items: center; gap: 6px; margin: 0 0 10px; font: 500 12px/1.3 Akt, ui-sans-serif, system-ui, sans-serif; color: #b45309; }
-:root[data-theme="dark"] :is(.sp-pill.is-risk, .sp-why, .sp-sum) { color: #fbbf24; }
+/* Cart footer note (A2/F1): an inset with what's wrong, what it means, and one fix button. */
+.sp-sum { display: flex; align-items: center; gap: 10px; margin: 0 0 12px; padding: 9px 10px 9px 12px; border-radius: 10px; background: var(--hover); border: .5px solid var(--line); font: 400 12px/1.35 Akt, ui-sans-serif, system-ui, sans-serif; color: var(--ink-2); }
+.sp-sum-ic { display: flex; flex: none; color: var(--warn-ink); }
+.sp-sum.is-ok .sp-sum-ic { color: var(--logo-box); }
+.sp-sum-tx { flex: 1; min-width: 0; }
+.sp-sum-tx b { display: block; font-weight: 500; font-size: 12.5px; color: var(--ink); }
+.sp-sum .text-btn { flex: none; height: 26px; white-space: nowrap; background: var(--surface); }
+.sp-sum.is-ok { animation: sp-ok-in .25s cubic-bezier(.22,1,.36,1); }
+@keyframes sp-ok-in { from { opacity: 0; transform: translateY(4px); } }
+:root[data-theme="dark"] :is(.sp-pill.is-risk, .sp-why) { color: #fbbf24; }
 :root[data-theme="dark"] .sp-why.is-note { color: var(--muted); }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) :is(.sp-pill.is-risk, .sp-why, .sp-sum) { color: #fbbf24; } :root:not([data-theme="light"]) .sp-why.is-note { color: var(--muted); } }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) :is(.sp-pill.is-risk, .sp-why) { color: #fbbf24; } :root:not([data-theme="light"]) .sp-why.is-note { color: var(--muted); } }
 
 /* Overview tiles are back (user asked 2026-11-25): Commits, Lines changed, Features shipped, Repo weight. */
 .stat-delta.heavier { color: var(--del); }
@@ -2639,4 +2647,40 @@ img.fe { display: inline-block; width: 1.2em; height: 1.2em; vertical-align: -.2
 .cm-subject .cm-emoji { left: 0; width: 30px; top: 2px; bottom: 2px; padding: 0; display: grid; place-items: center; }
 .cm-subject.has-emoji input { padding-left: 40px; }
 .hx-em img.fe { width: 16px; height: 16px; vertical-align: -3px; }
+
+/* Cart: a file a commit needs sits just above it as a ghost row, tied to it by a dashed line. */
+:root { --warn-ink: #d97706; }
+:root[data-theme="dark"] { --warn-ink: #fbbf24; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --warn-ink: #fbbf24; } }
+.cmp-ghost { position: relative; display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 5px 10px; border-radius: 10px; }
+.cmp-ghost::after { content: ""; position: absolute; left: 19.5px; top: 50%; bottom: -17px; border-left: 1px dashed var(--line-strong); pointer-events: none; }
+.cmp-ghost:has(+ .cmp-item)::after { bottom: -21px; }
+.cmp-ring { width: 20px; height: 20px; display: grid; place-items: center; position: relative; z-index: 1; }
+.cmp-ring::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--surface); border: 1px dashed var(--warn-ink); box-shadow: 0 0 0 3px var(--surface); box-sizing: border-box; }
+.cmp-ghost.is-busy .cmp-ring::before { border: 1.5px solid var(--line-strong); border-top-color: var(--ink); animation: spin .7s linear infinite; width: 11px; height: 11px; }
+.cmp-gmain { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.cmp-gmain .mono { font-size: 11px; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cmp-gmain small { font: 400 11px/1.3 Akt, ui-sans-serif, system-ui, sans-serif; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cmp-gadd { width: 26px; height: 26px; padding: 0; display: grid; place-items: center; }
+.cmp-ghost { align-items: start; }
+.cmp-ghost .cmp-ring { margin-top: 0; }
+.cmp-ghost .cmp-gadd { margin-top: 2px; }
+/* "Why?" disclosure under a ghost path, and the collapsed heads-up on a commit */
+.cmp-why { min-width: 0; }
+.cmp-why summary { list-style: none; display: inline-flex; align-items: center; gap: 3px; cursor: pointer; font: 400 11px/1.3 Akt, ui-sans-serif, system-ui, sans-serif; color: var(--muted); }
+.cmp-why summary::-webkit-details-marker { display: none; }
+.cmp-why summary u { text-decoration-thickness: .5px; text-underline-offset: 3px; color: var(--ink-2); }
+.cmp-why summary svg { transition: transform .15s cubic-bezier(.22,1,.36,1); }
+.cmp-why[open] summary svg { transform: rotate(180deg); }
+.cmp-why p { margin: 6px 0 2px; padding: 7px 9px; border-radius: 8px; background: var(--hover); font: 400 11.5px/1.4 Akt, ui-sans-serif, system-ui, sans-serif; color: var(--ink-2); white-space: normal; overflow-wrap: anywhere; }
+.cmp-why p + p { margin-top: 4px; }
+.cmp-item .cmp-why { grid-column: 2 / -1; margin-top: -4px; }
+.cmp-item[draggable="true"] .cmp-why { grid-column: 3 / -1; }
+.cmp-srow { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.cmp-srow .cmp-subj { min-width: 0; }
+.cmp-mark { display: inline-flex; flex: none; color: var(--warn-ink); }
+.cmp-mark.is-soft { color: var(--muted); }
+.cmp-item.is-tied .cmp-dot { z-index: 1; }
+@media (prefers-reduced-motion: reduce) { .cmp-ghost.is-busy .cmp-ring::before { animation: none; } }
+.cmp-foot .sp-sum { flex-basis: 100%; }
 

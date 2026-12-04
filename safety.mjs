@@ -9,6 +9,7 @@
 // full working tree. Broken alone but fine with everything = it needs another commit, and the other
 // commit is found by adding each candidate and checking again. No model, no network: just the files.
 import path from 'node:path';
+import crypto from 'node:crypto';
 
 const P = path.posix;
 const JS = /\.(m?js|cjs|jsx|ts|tsx|mts|cts)$/i;
@@ -401,6 +402,20 @@ export async function readSafetyContext(git, dir, files, readFile) {
 }
 
 
+// One file's diff as chunks you can pick from: { id, head, all } (id = the chunk's own lines, so it
+// survives other edits nearby).
+export function diffHunks(diff) {
+  const out = []; let cur = null;
+  for (const l of String(diff || '').split('\n')) {
+    if (l.startsWith('@@')) { cur = { head: l, all: [] }; out.push(cur); continue; }
+    if (!cur || l.startsWith('diff ') || l.startsWith('index ') || l.startsWith('--- ') || l.startsWith('+++ ')) { if (l.startsWith('diff ')) cur = null; continue; }
+    if (l === '' ) continue;
+    cur.all.push(l);
+  }
+  for (const h of out) { while (h.all.length && h.all[h.all.length - 1] === '') h.all.pop(); h.id = crypto.createHash('sha1').update(h.all.join('\n')).digest('hex').slice(0, 10); }
+  return out;
+}
+
 // ---------- the cart: would what you push still work without what isn't committed? ----------
 // The same question with two "groups": everything the push sends (upstream -> HEAD) and everything
 // still uncommitted (HEAD -> your working tree). Broken at HEAD but fine in your working tree means
@@ -466,6 +481,7 @@ export async function pushSafety(git, dir, commits, readFile, opts = {}) {
   const touched = commits.map((c, i) => new Set(lines(perCommit[i] || '')));
   const carrier = (...ps) => { for (const p of ps) { if (!p) continue; const i = touched.findIndex((s) => s.has(p)); if (i >= 0) return commits[i].sha; } return commits[0].sha; };
   const phrase = (d) => {
+    if (d.about && !pending.has(d.about) && pending.has(d.file) && d.file !== d.about) return `${d.why}; the change in ${d.file} that stops that isn’t committed yet`;
     const m = d.why.match(/^uses (\S+)$/);
     if (m && d.about === d.file) return `uses ${m[1]}, but the change in ${d.file} that brings it in isn’t committed yet`;
     if (m) return `uses ${m[1]}, which only your uncommitted ${d.about} adds`;
@@ -478,6 +494,32 @@ export async function pushSafety(git, dir, commits, readFile, opts = {}) {
     if (d.a !== 0) continue;
     if (d.soft) add(carrier(d.about, d.file), { kind: 'gone', soft: true, name: d.why, file: d.file, why: `${d.file} ${d.why}, which isn’t there any more` });
     else if (d.b === 1) add(carrier(d.file, d.about), { kind: d.why.startsWith('uses ') ? 'name' : 'file', name: d.why, file: d.about || d.file, why: phrase(d) });
+  }
+  // What would fix each one: the missing file itself, or, for a file you've also changed in other ways,
+  // just the chunk that brings the missing piece in (so the rest of your work stays out of that commit).
+  const hunkCache = new Map();
+  const hunksOfPending = async (p) => {
+    if (!hunkCache.has(p)) hunkCache.set(p, git(dir, ['diff', '-U3', '--no-color', '--no-ext-diff', 'HEAD', '--', p]).then(diffHunks).catch(() => []));
+    return hunkCache.get(p);
+  };
+  for (const d of needs.detail) {
+    // the missing piece, or (a removal) the uncommitted change that stops this file needing it
+    const p = d.about && pending.has(d.about) ? d.about : pending.has(d.file) ? d.file : null;
+    if (d.a !== 0 || d.b !== 1 || d.soft || !p) continue;
+    const sha = carrier(d.file, d.about), risk = (out.get(sha) || []).find((x) => x.name === d.why && !x.soft);
+    if (!risk || risk.fix) continue;
+    if (!tree.has(p) || !TEXTUAL(p) || texts.get(p)?.[2] == null) { risk.fix = { path: p, whole: true }; continue; }
+    const hs = (await hunksOfPending(p)).slice(0, 40);
+    if (hs.length <= 1) { risk.fix = { path: p, whole: true, hunks: hs.length }; continue; }
+    const small = [...hs].sort((a, b) => a.all.length - b.all.length);
+    const only = [...new Set([d.file, p])];
+    for (const h of small) {
+      const t = texts.get(p), withH = applyHunks(t[1], [{ ...h, lines: h.all }]);
+      const sub = { ...ctx, files: only, stateText: (q, set) => (q === p && set.length === 2 ? withH : ctx.stateText(q, set)) };
+      const n = groupNeeds(sub, [{ id: 'push', files: only.filter((q) => groups[0].files.includes(q)) }, { id: 'work', files: only.filter((q) => groups[1].files.includes(q)) }], {});
+      if (n.detail.some((x) => x.a === 0 && x.b === 1 && x.why === d.why)) { risk.fix = { path: p, hunk: h.id, hunks: hs.length }; break; }
+    }
+    if (!risk.fix) risk.fix = { path: p, whole: true, hunks: hs.length };
   }
   for (const [, l] of out) l.sort((a, b) => !!a.soft - !!b.soft);
   return out;

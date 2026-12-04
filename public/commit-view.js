@@ -714,6 +714,8 @@ export function setPanelRoute(r, pushed) {
   }
   paintPanel();
 }
+// The cart's check follows your files: coming back to staged re-reads it right away.
+export function refreshCart() { if (pd.repo && onRepoView()) refreshOutgoing(); }
 export function openPanel() { closedRepos.delete(route.repo); paintPanel(true); if (onCommitView()) draw(); }
 async function refreshOutgoing() {
   const repo = pd.repo; pd.at = Date.now();
@@ -756,6 +758,13 @@ function paintPanel(animate = false) {
     panelEl.className = 'cmp';
     panelEl.setAttribute('aria-label', 'Commits');
     panelEl.addEventListener('click', onPanelClick);
+    // Keep a "Why?" open across redraws.
+    panelEl.addEventListener('toggle', (e) => {
+      const k = e.target?.dataset?.why; if (!k) return;
+      const P = cs.panel; P.why ??= new Set();
+      e.target.open ? P.why.add(k) : P.why.delete(k);
+      if (panelEl) panelEl.__html = null;
+    }, true);
     panelEl.addEventListener('dragstart', onPanelDrag);
     panelEl.addEventListener('dragover', onPanelDrag);
     panelEl.addEventListener('drop', onPanelDrag);
@@ -831,21 +840,74 @@ function paintPanel(animate = false) {
     title = `Cart<span class="cmp-count${bump}">${n}</span>`;
     sub = remote ? `${branch} → ${upstream}` : `${branch} · no remote yet`;
     const tf = out.reduce((s, c) => s + (c.files || 0), 0), ta = out.reduce((s, c) => s + (c.add || 0), 0), td = out.reduce((s, c) => s + (c.del || 0), 0);
-    list = out.map((c, i) => `<li class="cmp-item is-out ${c.sha === P.fresh ? 'is-fresh' : ''}" data-k="${c.sha}">
+    // A commit that needs something you haven't committed gets that file as a ghost row just above it,
+    // tied to it by a dashed line, with "Add to commit" to fold it in (only the needed chunk, when
+    // the file has other changes too). Problems with no file to add stay as a quiet line on the row.
+    const ghosts = (c) => {
+      const seen = new Set();
+      return (c.risks || []).filter((r) => !r.soft && r.fix).filter((r) => { const k = r.fix.path + '#' + (r.fix.hunk || ''); return !seen.has(k) && seen.add(k); });
+    };
+    // Two short lines: the path, then how much of it and a "Why?" that opens the reason. While it's
+    // going in, the dot on the rail spins and the button steps aside.
+    P.why ??= new Set();
+    const cap = (t) => t[0].toUpperCase() + t.slice(1);
+    const ghostRow = (c, r) => {
+      const busy = P.fixing === c.sha + '|' + r.fix.path;
+      const k = c.sha + '|' + r.fix.path, open = P.why.has(k);
+      const part = r.fix.hunk ? `1 of ${r.fix.hunks} chunks` : 'Whole file';
+      return `<li class="cmp-ghost${busy ? ' is-busy' : ''}">
+        <i class="cmp-ring" aria-hidden="true"></i>
+        <span class="cmp-gmain"><span class="mono" title="${esc(r.fix.path)}">${esc(r.fix.path)}</span>${busy
+          ? `<small>Adding to “${esc(c.subject)}”…</small>`
+          : `<details class="cmp-why" data-why="${esc(k)}"${open ? ' open' : ''}><summary>${part} · <u>Why?</u>${icon('ArrowDown01', 11)}</summary><p>“${esc(c.subject)}” ${esc(r.why)}.</p></details>`}</span>
+        ${busy ? '' : `<button class="icon-btn sm bordered cmp-gadd" data-fix="${esc(c.sha)}" data-fix-path="${esc(r.fix.path)}" data-fix-hunk="${esc(r.fix.hunk || '')}" ${P.fixing || demo ? 'disabled' : ''} aria-label="Add to “${esc(c.subject)}”" title="Add to “${esc(c.subject)}”">${icon('Add01', 14)}</button>`}
+      </li>`;
+    };
+    list = out.map((c, i) => `${ghosts(c).map((r) => ghostRow(c, r)).join('')}<li class="cmp-item is-out ${c.sha === P.fresh ? 'is-fresh' : ''} ${ghosts(c).length ? 'is-tied' : ''}" data-k="${c.sha}">
         <i class="cmp-dot" aria-hidden="true"></i>
-        <span class="cmp-main"><span class="cmp-subj" title="${esc(c.subject)}">${emojify(esc(c.subject))}</span><span class="mono muted">${c.sha.slice(0, 7)}${c.files ? ` · ${c.files} file${c.files === 1 ? '' : 's'}` : ''} · ${ago(c.at)}</span></span>
-        ${c.safe === false ? `<span class="sp-pill is-risk" title="${esc(c.risks.filter((x) => !x.soft).map((x) => x.why).join('\n'))}">${icon('Link01', 12)}Needs a commit</span>` : ''}
-        ${c.risks ? `<span class="sp-why${c.safe ? ' is-note' : ''}">${c.safe ? 'Heads up: ' : ''}${esc(c.safe ? c.risks[0].why : c.risks[0].why[0].toUpperCase() + c.risks[0].why.slice(1))}.${c.risks.length > 1 ? ` And ${c.risks.length - 1} more.` : ''}</span>` : ''}
+        <span class="cmp-main"><span class="cmp-srow"><span class="cmp-subj" title="${esc(c.subject)}">${emojify(esc(c.subject))}</span>${(() => {
+          const g = ghosts(c), soft = (c.risks || []).some((x) => x.soft);
+          if (g.length) { const w = g.length === 1 ? (g[0].fix.hunk ? '1 chunk' : '1 file') : `${g.length} files`; return `<i class="cmp-mark" title="Needs ${w}">${icon('Link01', 13)}</i>`; }
+          return soft ? `<i class="cmp-mark is-soft" title="Heads-up">${icon('InformationCircle', 13)}</i>` : '';
+        })()}</span><span class="mono muted">${c.sha.slice(0, 7)}${c.files ? ` · ${c.files} file${c.files === 1 ? '' : 's'}` : ''} · ${ago(c.at)}</span></span>
+        ${(() => {
+          // what the ghost rows above don't cover: hard problems with nothing to add, then heads-ups
+          const hard = (c.risks || []).filter((x) => !x.soft && !x.fix), soft = (c.risks || []).filter((x) => x.soft);
+          let h = '';
+          if (hard.length) h += `<span class="sp-why">${esc(cap(hard[0].why))}.${hard.length > 1 ? ` And ${hard.length - 1} more.` : ''}</span>`;
+          if (soft.length) {
+            const k = c.sha + '|soft';
+            h += `<details class="cmp-why is-soft" data-why="${esc(k)}"${P.why.has(k) ? ' open' : ''}><summary><u>Heads-up</u>${icon('ArrowDown01', 11)}</summary>${soft.map((x) => `<p>${esc(cap(x.why))}.</p>`).join('')}</details>`;
+          }
+          return h;
+        })()}
         ${i === 0 && c.undo && pd.canUndo && onCommitView() && !demo ? `<button class="text-btn sm" data-cmp-undo ${cs.busy ? 'disabled' : ''} title="Put this commit's changes back">Undo</button>` : ''}
       </li>`).join('');
     // Pushing is a big moment, so it's a hold, not a click: the bar charges, each commit lights up
     // from the oldest, and letting go early drains it back.
     const risky = out.filter((c) => c.safe === false).length;
-    const verdict = risky ? `<p class="sp-sum">${icon('Link01', 13)}${risky === 1 ? 'One commit needs' : `${risky} commits need`} something you haven’t committed yet.</p>` : '';
+    const missing = new Set(out.flatMap((c) => ghosts(c).map((r) => r.fix.path))).size;
+    // One inset note: what's wrong, what it means, and one button that adds every missing piece.
+    // Once the last one goes in, it turns green for a moment, then the footer is plain again.
+    const needy = out.filter((c) => ghosts(c).length);
+    const pieces = needy.reduce((s, c) => s + ghosts(c).length, 0);
+    let verdict = '';
+    if (needy.length) {
+      const one = needy.length === 1, g1 = ghosts(needy[0]);
+      const head = one ? `1 commit is missing ${g1.length === 1 ? (g1[0].fix.hunk ? 'a chunk' : 'a file') : 'files'}` : `${needy.length} commits are missing files`;
+      const line = one ? `“${esc(needy[0].subject)}” needs ${g1.length === 1 ? (g1[0].fix.hunk ? '1 chunk' : '1 file') : `${g1.length} files`}.` : 'They work here, but not on GitHub yet.';
+      const btn = pieces === 1 ? 'Add it' : pieces === 2 ? 'Add both' : `Add all ${pieces}`;
+      verdict = `<div class="sp-sum"><i class="sp-sum-ic">${icon('Link01', 15)}</i><span class="sp-sum-tx"><b>${head}</b>${line}</span><button class="text-btn sm bordered" data-fix-all ${P.fixing || demo ? 'disabled' : ''}>${P.fixing === 'all' ? 'Adding…' : btn}</button></div>`;
+    } else if (risky) {
+      verdict = `<div class="sp-sum"><i class="sp-sum-ic">${icon('Link01', 15)}</i><span class="sp-sum-tx"><b>${risky === 1 ? '1 commit needs' : `${risky} commits need`} something you haven’t committed yet</b>Push anyway, or commit it first.</span></div>`;
+    } else if (P.allIn && Date.now() - P.allIn < 5000) {
+      verdict = `<div class="sp-sum is-ok"><i class="sp-sum-ic">${icon('Tick02', 14)}</i><span class="sp-sum-tx"><b>Every commit has what it needs</b>Safe to push.</span></div>`;
+    }
+    void missing;
     const total = verdict + `<div class="cmp-total"><span>Total</span><span class="mono">${tf} file${tf === 1 ? '' : 's'} · <b class="a">+${ta}</b> <b class="d">−${td}</b></span></div>`;
     if (remote) foot = total + (P.pushing
       ? `<button class="btn-primary cmp-push is-pushing is-approved" disabled>${icon('ArrowUp02', 15)}<span class="cmp-lbl">Pushing…</span></button>`
-      : `<button class="btn-primary cmp-push" data-cmp-push ${cs.busy ? 'disabled' : ''} aria-label="Hold to push ${n} commit${n === 1 ? '' : 's'}"><i class="cmp-charge" aria-hidden="true"></i><span class="cmp-lbl"><span class="cmp-lbl-idle">Hold to push</span><span class="cmp-lbl-hold">Keep holding…</span></span></button>`);
+      : `<button class="btn-primary cmp-push" data-cmp-push ${cs.busy ? 'disabled' : ''} aria-label="Hold to push ${n} commit${n === 1 ? '' : 's'}"><i class="cmp-charge" aria-hidden="true"></i><span class="cmp-lbl"><span class="cmp-lbl-idle">${risky ? 'Hold to push anyway' : 'Hold to push'}</span><span class="cmp-lbl-hold">Keep holding…</span></span></button>`);
   }
   const html = `${sheet ? '' : `<header class="cmp-head">
       <div class="cmp-titles"><h3>${title}</h3>${sub ? `<p class="mono">${sub}</p>` : ''}</div>
@@ -935,12 +997,67 @@ function onPanelClick(e) {
     if (P.order.length < 2) { P.mode = null; P.order = []; }
     paintPanel(); return draw();
   }
+  if ((b = t('[data-fix]'))) return addToCommit(b.dataset.fix, b.dataset.fixPath, b.dataset.fixHunk);
+  if (t('[data-fix-all]')) return addAllMissing();
   if (t('[data-cmp-undo]')) {
     return run('undo', async () => {
       await api(`/api/changes/undo?repo=${encodeURIComponent(cs.repo)}`, {});
       toast('Undid the last commit. Its files are back in your changes.');
     });
   }
+}
+
+// Fold a file you haven't committed (or the one chunk that's needed) into a commit in the cart.
+async function addToCommit(sha, path, hunk) {
+  const repo = pd.repo, P = cs.panel;
+  if (!repo || P.fixing) return;
+  P.fixing = sha + '|' + path; paintPanel();
+  try {
+    const r = await api(`/api/changes/fixup?repo=${encodeURIComponent(repo)}`, { sha, path, hunk: hunk || undefined });
+    P.fixing = null;
+    try { if (!calm()) sfxTick(0); } catch {}
+    toast(`Added ${path.split('/').pop()} to “${r.subject}”`, { type: 'success', action: 'Undo', onAction: async () => {
+      try { await api(`/api/changes/fixup-undo?repo=${encodeURIComponent(repo)}`, {}); toast('Put back as it was'); } catch (e) { toast(e.message, { type: 'error' }); }
+      await refreshOutgoing();
+      if (onCommitView() && cs.repo === repo) loadChanges(cs.repo, { keep: true });
+    } });
+  } catch (e) { P.fixing = null; toast(e.message, { type: 'error' }); }
+  await refreshOutgoing();
+  markAllIn();
+  if (onCommitView() && cs.repo === repo) loadChanges(cs.repo, { keep: true });
+}
+// Nothing missing any more: the footer note turns green for a moment.
+function markAllIn() {
+  const P = cs.panel;
+  if ((pd.outgoing?.commits || []).some((c) => (c.risks || []).some((r) => !r.soft && r.fix))) return;
+  P.allIn = Date.now(); paintPanel();
+  setTimeout(() => paintPanel(), 5100);
+}
+// "Add both": fold every missing piece in, one at a time (each one rewrites the commits after it,
+// so the list is read again between them). Stops at the first one that can't go in.
+async function addAllMissing() {
+  const repo = pd.repo, P = cs.panel;
+  if (!repo || P.fixing) return;
+  P.fixing = 'all'; paintPanel();
+  let n = 0, err = null, last = null;
+  for (let i = 0; i < 12; i++) {
+    const c = (pd.outgoing?.commits || []).find((x) => (x.risks || []).some((r) => !r.soft && r.fix));
+    if (!c) break;
+    const r = c.risks.find((x) => !x.soft && x.fix);
+    try {
+      const res = await api(`/api/changes/fixup?repo=${encodeURIComponent(repo)}`, { sha: c.sha, path: r.fix.path, hunk: r.fix.hunk || undefined });
+      last = { path: r.fix.path, subject: res.subject }; n++;
+    } catch (e) { err = e; break; }
+    await refreshOutgoing();
+    if (pd.repo !== repo) break;
+  }
+  P.fixing = null;
+  try { if (n && !calm()) sfxTick(0); } catch {}
+  if (err) toast(n ? `Added ${n}, then: ${err.message}` : err.message, { type: 'error' });
+  else if (n) toast(n === 1 ? `Added ${last.path.split('/').pop()} to “${last.subject}”` : `Added all ${n} missing pieces`, { type: 'success' });
+  await refreshOutgoing();
+  markAllIn();
+  if (onCommitView() && cs.repo === repo) loadChanges(cs.repo, { keep: true });
 }
 
 // ---------- rename the last commit ----------
