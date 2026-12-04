@@ -26,6 +26,55 @@ function run(dir, args, { env, input } = {}) {
   });
 }
 
+// Fold a change into an earlier commit without touching the working folder. Builds F = HEAD + the
+// change in a scratch index, moves that change onto `full` with an in-memory three-way merge, then
+// replays each later commit the same way (like cherry-pick, but with merge-tree --write-tree).
+// Returns { head } when done, { clash: true } when a later commit fights it, or throws when this git
+// can't merge in memory (then the caller falls back to rebase).
+async function fixupInMemory(dir, { full, orig, p, patch }) {
+  const idx = path.join(os.tmpdir(), `staged-fixup-idx-${process.pid}-${Date.now()}`);
+  const env = { GIT_INDEX_FILE: idx };
+  try {
+    if ((await run(dir, ['rev-list', '--merges', `${full}..${orig}`])).trim()) throw new Error('merges in range');
+    await run(dir, ['read-tree', orig], { env });
+    if (patch) await run(dir, ['apply', '--cached', '--recount', '-'], { env, input: patch });
+    else await run(dir, ['add', '-A', '--', p], { env });
+    const fTree = (await run(dir, ['write-tree'], { env })).trim();
+    const F = (await run(dir, ['commit-tree', fTree, '-p', orig, '-m', 'fixup'])).trim();
+    const mergeTree = async (base, ours, theirs) => {
+      try { return { tree: (await run(dir, ['merge-tree', '--write-tree', '--no-messages', `--merge-base=${base}`, ours, theirs])).trim().split('\n')[0] }; }
+      catch (e) { if (/usage|unknown option|not a valid/i.test(e.message)) throw e; return { clash: true }; }
+    };
+    // a commit object with a new tree and parent, everything else (author, date, message) kept
+    const rewrite = async (c, tree, parent) => {
+      const raw = await run(dir, ['cat-file', 'commit', c]);
+      const cut = raw.indexOf('\n\n'), head = raw.slice(0, cut), msg = raw.slice(cut);
+      const lines = []; let skip = false;
+      for (const l of head.split('\n')) {
+        if (skip && l.startsWith(' ')) continue;
+        skip = false;
+        if (l.startsWith('tree ') || l.startsWith('parent ')) continue;
+        if (l.startsWith('gpgsig')) { skip = true; continue; } // the old signature no longer matches
+        lines.push(l);
+      }
+      const body = [`tree ${tree}`, ...(parent ? [`parent ${parent}`] : []), ...lines].join('\n') + msg;
+      return (await run(dir, ['hash-object', '-t', 'commit', '-w', '--stdin'], { input: body })).trim();
+    };
+    const first = await mergeTree(orig, full, F);
+    if (first.clash) return { clash: true };
+    const parent = (await run(dir, ['rev-parse', '--verify', '-q', full + '^']).catch(() => '')).trim();
+    let prev = await rewrite(full, first.tree, parent);
+    for (const c of (await run(dir, ['rev-list', '--reverse', `${full}..${orig}`])).trim().split('\n').filter(Boolean)) {
+      const m = await mergeTree(c + '^', prev, c);
+      if (m.clash) return { clash: true };
+      prev = await rewrite(c, m.tree, prev);
+    }
+    await run(dir, ['update-ref', '-m', 'staged: add to commit', 'HEAD', prev, orig]);
+    await run(dir, ['reset', '-q', '--mixed', prev]); // the index only; files on disk stay as they are
+    return { head: prev };
+  } finally { fs.rmSync(idx, { force: true }); }
+}
+
 // ---------- hunks ----------
 const hid = (s) => crypto.createHash('sha1').update(s).digest('hex').slice(0, 10);
 function parseHunks(diff) {
@@ -4487,6 +4536,7 @@ async function pushCheck(git, dir, commits) {
   return result;
 }
 const pushRisksCache = new Map();
+const lastFixup = new Map(); // repo -> { orig, head } so Undo can put the commits back
 async function pushRisks(git, dir, commits, base) {
   if (!commits.length) return new Map();
   const status = await git(dir, ['status', '--porcelain=v1', '-uall']).catch(() => '');
@@ -4647,6 +4697,31 @@ export function commitRoutes({ git, makeAreaFn, repoDir, listRepos, onCommitted,
         }
         return ok({ groups: out }), true;
       }
+      if (sub === '/name' && req.method === 'POST') {
+        // Write fresh messages for commits you reshaped (moved a file in or out): the groups stay
+        // exactly as you left them, only their names are worked out again from what's in them now.
+        const body = await readJson(req);
+        const want = (Array.isArray(body.groups) ? body.groups : []).filter((g) => Array.isArray(g.files) && g.files.length);
+        if (!want.length) return ok({ groups: [] }), true;
+        const priorStyle = await userStyle();
+        const allLearned = loadLearned(store);
+        const input = await readChanges(git, dir, makeAreaFn(dir));
+        const hist = await historyFor(git, dir, path.join(path.dirname(store), 'group-index'), priorStyle);
+        const learned = allLearned[hist.repoId] || allLearned[name] || {};
+        const fixed = want.map((g) => g.files.flatMap((p) => (Array.isArray(g.hunks?.[p]) ? g.hunks[p].map((h) => p + '#' + h) : [p])));
+        const named = suggestGroups(input, {
+          fixed, verbs: hist.verbs, tense: hist.tense, history: hist.commits,
+          emojiForType: { ...hist.emojiForType, ...(learned.emojiByType || {}) },
+        });
+        const out = [];
+        for (const o of named) {
+          const g = want[o.fixedAt];
+          if (!g) continue;
+          const { title, why, type, scope, emoji, emojiSuggestions, conventional, gitmoji, body: msgBody } = o;
+          out.push({ id: g.id, title, why, type, scope, emoji, emojiSuggestions, conventional, gitmoji, body: msgBody });
+        }
+        return ok({ groups: out }), true;
+      }
       if (sub === '/outgoing' && req.method === 'GET') {
         // Just what the push panel needs, so it can follow you to every view of a repo.
         const branch = (await git(dir, ['rev-parse', '--abbrev-ref', 'HEAD']).catch(() => '')).trim();
@@ -4762,6 +4837,70 @@ export function commitRoutes({ git, makeAreaFn, repoDir, listRepos, onCommitted,
         if (last && last.sha === head) last.sha = sha; // Undo still works on the renamed commit
         onCommitted && onCommitted(name);
         return ok({ sha }), true;
+      }
+      if (sub === '/fixup' && req.method === 'POST') {
+        // Put a file you haven't committed (or just the chunk of it that's needed) into a commit you
+        // made earlier and haven't pushed: git commits it as a fixup and replays the later commits
+        // on top. If a later commit changes the same lines and the replay would clash, nothing changes.
+        const body = await readJson(req);
+        const sha = String(body.sha || ''), p = String(body.path || '');
+        if (!/^[0-9a-f]{7,40}$/.test(sha) || !p || p.startsWith('-')) return fail('Pick a commit and a file.', 400), true;
+        const gitDir = (await git(dir, ['rev-parse', '--git-dir'])).trim();
+        if (['rebase-merge', 'rebase-apply', 'MERGE_HEAD', 'CHERRY_PICK_HEAD'].some((x) => fs.existsSync(path.resolve(dir, gitDir, x)))) return fail('Git is in the middle of something else. Finish that first.', 409), true;
+        const full = (await git(dir, ['rev-parse', '--verify', sha + '^{commit}'])).trim();
+        const orig = (await git(dir, ['rev-parse', 'HEAD'])).trim();
+        if (!(await git(dir, ['merge-base', '--is-ancestor', full, 'HEAD']).then(() => true, () => false))) return fail('That commit isn’t on this branch.', 409), true;
+        if ((await git(dir, ['branch', '-r', '--contains', full]).catch(() => '')).trim()) return fail('That commit is already pushed, so it can’t change. Commit the file on its own instead.', 409), true;
+        if ((await git(dir, ['diff', '--cached', '--name-only']).catch(() => '')).trim()) return fail('Some changes are staged outside Staged. Unstage them first.', 409), true;
+        // What's asked, as a patch on top of HEAD (just one chunk, or the whole file as it is now).
+        let patch = null;
+        if (body.hunk) {
+          const h = diffHunks(await git(dir, ['diff', '-U3', '--no-color', '--no-ext-diff', 'HEAD', '--', p])).find((x) => x.id === body.hunk);
+          if (!h) return fail('That part of the file changed since. Look again.', 409), true;
+          patch = `diff --git a/${p} b/${p}\n--- a/${p}\n+++ b/${p}\n${h.head}\n${h.all.join('\n')}\n`;
+        }
+        const subject = (await git(dir, ['log', '-1', '--format=%s', full])).trim();
+        const clash = () => fail(`A later commit changes the same lines, so it can’t go into “${subject}”. Commit it on its own instead.`, 409);
+        // First try without touching a single file on disk: the new commits are built in a scratch
+        // index and git's in-memory merge, then the branch just points at them. Nothing in the folder
+        // changes, so watchers (dev servers, Staged's own reload) never see a thing.
+        const quiet = await fixupInMemory(dir, { full, orig, p, patch }).catch((e) => ({ error: e }));
+        if (quiet.clash) return clash(), true;
+        if (!quiet.head) {
+          // Older git without in-memory merges: commit a fixup and let rebase replay the rest.
+          if (patch) {
+            const tmp = path.join(os.tmpdir(), `staged-fixup-${process.pid}-${Date.now()}.patch`);
+            fs.writeFileSync(tmp, patch);
+            try { await git(dir, ['apply', '--cached', '--recount', tmp]); } finally { fs.rmSync(tmp, { force: true }); }
+          } else await git(dir, ['add', '-A', '--', p]);
+          try {
+            await git(dir, ['commit', '--no-verify', '-q', '--fixup=' + full]);
+          } catch (e) { await git(dir, ['reset', '-q', '--', p]).catch(() => {}); throw e; }
+          const parent = (await git(dir, ['rev-parse', '--verify', '-q', full + '^']).catch(() => '')).trim();
+          try {
+            await git(dir, ['-c', 'sequence.editor=:', '-c', 'core.editor=:', 'rebase', '-q', '-i', '--autosquash', '--autostash', '--no-verify', ...(parent ? [parent] : ['--root'])]);
+          } catch (e) {
+            await git(dir, ['rebase', '--abort']).catch(() => {});
+            await git(dir, ['reset', '-q', '--mixed', orig]).catch(() => {});
+            return clash(), true;
+          }
+        }
+        const head = (await git(dir, ['rev-parse', 'HEAD'])).trim();
+        lastFixup.set(name, { orig, head });
+        const last = lastCommitByTool.get(name); if (last && last.sha === orig) lastCommitByTool.set(name, { ...last, sha: head });
+        pushRisksCache.clear();
+        onCommitted && onCommitted(name);
+        return ok({ subject, head }), true;
+      }
+      if (sub === '/fixup-undo' && req.method === 'POST') {
+        const f = lastFixup.get(name);
+        const head = (await git(dir, ['rev-parse', 'HEAD'])).trim();
+        if (!f || f.head !== head) return fail('Commits changed since, so it’s left alone.', 409), true;
+        await git(dir, ['reset', '-q', '--mixed', f.orig]); // the commits as they were, the file uncommitted again
+        lastFixup.delete(name);
+        pushRisksCache.clear();
+        onCommitted && onCommitted(name);
+        return ok({}), true;
       }
       if (sub === '/undo' && req.method === 'POST') {
         const last = lastCommitByTool.get(name);

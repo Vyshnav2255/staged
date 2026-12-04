@@ -110,7 +110,7 @@ function remember() {
   clearTimeout(planT);
   const repo = cs.repo;
   planT = setTimeout(() => {
-    plans[repo] = { at: Date.now(), groups: cs.groups.map(({ id, title, why, type, scope, emoji, emojiSuggestions, conventional, gitmoji, body, files, hunks, edited, editedFormat, source, aiDone, confidence, review }) => ({ id, title, why, type, scope, emoji, emojiSuggestions, conventional, gitmoji, body, files, hunks, edited, editedFormat, source, aiDone, confidence, review })), off: [...cs.off] };
+    plans[repo] = { at: Date.now(), groups: cs.groups.map(({ id, title, why, type, scope, emoji, emojiSuggestions, conventional, gitmoji, body, files, hunks, edited, editedFormat, emojiPicked, source, aiDone, confidence, review }) => ({ id, title, why, type, scope, emoji, emojiSuggestions, conventional, gitmoji, body, files, hunks, edited, editedFormat, emojiPicked, source, aiDone, confidence, review })), off: [...cs.off] };
     // Keep the 30 most recent repos.
     for (const k of Object.keys(plans).sort((a, b) => plans[b].at - plans[a].at).slice(30)) delete plans[k];
     try { localStorage.setItem(PLANS, JSON.stringify(plans)); } catch {}
@@ -378,6 +378,43 @@ function diffView(f) {
 // server again which ones can go out alone, so every card keeps an up-to-date Safe to push.
 let safeT = 0;
 const unlocked = new Set(); // cards that just became safe: their pill pops once
+const renamed = new Set(); // cards whose message was just written again: the title swaps in once
+
+// Move a file into or out of a commit and its message is written again from what's in it now,
+// the same way the first suggestion was. A message you typed yourself is never touched.
+let nameT = 0;
+function renameReshaped(ids) {
+  const repo = cs.repo;
+  const want = () => [...new Set(ids)].map(groupById).filter((g) => g && g.edited == null && g.files.length);
+  if (!repo || !want().length) return;
+  clearTimeout(nameT);
+  nameT = setTimeout(async () => {
+    const gs = want();
+    if (!gs.length) return;
+    const sent = new Map(gs.map((g) => [g.id, JSON.stringify([g.files, g.hunks || null])]));
+    try {
+      const r = await fetch(`/api/changes/name?repo=${encodeURIComponent(repo)}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-changes': '1' }, body: JSON.stringify({ groups: gs.map((g) => ({ id: g.id, files: g.files, hunks: g.hunks })) }) });
+      if (!r.ok || cs.repo !== repo) return;
+      const { groups } = await r.json();
+      let changed = false;
+      for (const x of groups) {
+        const g = groupById(x.id);
+        // you typed over it, or moved more files since: this answer is out of date
+        if (!g || g.edited != null || sent.get(g.id) !== JSON.stringify([g.files, g.hunks || null])) continue;
+        const before = subjectFor(g);
+        const { emoji, emojiSuggestions, ...rest } = x;
+        Object.assign(g, rest, { emojiSuggestions });
+        if (!g.emojiPicked) g.emoji = emoji;
+        if (subjectFor(g) !== before) { renamed.add(g.id); changed = true; }
+      }
+      if (!changed) return;
+      // a "Needs …" pill elsewhere names these commits by their old message
+      for (const g of cs.groups) for (const n of g.needs || []) { const t = groupById(n.id); if (t && renamed.has(t.id)) n.title = subjectFor(t); }
+      remember();
+      draw();
+    } catch {}
+  }, 120);
+}
 function recheckSafe() {
   if (!cs.repo || !cs.groups.length) return;
   const sig = cs.repo + JSON.stringify(cs.groups.map((g) => [g.id, g.files, g.hunks || null]).sort((a, b) => (a[0] < b[0] ? -1 : 1)));
@@ -513,6 +550,11 @@ function paintHost(html) {
     if (pill && !calm()) pill.animate([{ transform: 'scale(.6)', opacity: 0 }, { transform: 'scale(1.12)', opacity: 1, offset: .6 }, { transform: 'none' }], { duration: MS.soft, easing: M_EASE.smooth });
   }
   unlocked.clear();
+  for (const id of renamed) {
+    const input = host.querySelector(`.cm-card[data-group="${CSS.escape(id)}"] .cm-subject input`);
+    if (input && !calm() && document.activeElement !== input) input.animate([{ opacity: 0, transform: 'translateY(4px)', filter: 'blur(2px)' }, { opacity: 1, transform: 'none', filter: 'none' }], { duration: 250, easing: 'cubic-bezier(.22, 1, .36, 1)' });
+  }
+  renamed.clear();
   const b = host.querySelector('.cm-banner');
   if (b && cs.banner?.t) b.style.setProperty('--fx-t', `${-(Date.now() - cs.banner.t)}ms`);
 }
@@ -1086,7 +1128,7 @@ function onClick(e) {
     for (const g of cs.groups) if (g.edited != null && g.editedFormat !== f) g.edited = null;
     cs.format = f; store.formats = { ...(store.formats || {}), [cs.repo]: f }; save(); return draw();
   }
-  if ((b = t('[data-emoji]'))) { const g = groupById(b.dataset.emoji); return emojiPicker(b, { current: g.emoji, type: g.type, suggested: g.emojiSuggestions, onPick: (e, type) => { g.emoji = e; if (type !== 'revert' && g.edited == null) { g.type = type; fetch(`/api/changes/learn-style?repo=${encodeURIComponent(cs.repo)}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-changes': '1' }, body: JSON.stringify({ type, emoji: e }) }).catch(() => {}); } draw(); } }); }
+  if ((b = t('[data-emoji]'))) { const g = groupById(b.dataset.emoji); return emojiPicker(b, { current: g.emoji, type: g.type, suggested: g.emojiSuggestions, onPick: (e, type) => { g.emoji = e; g.emojiPicked = true; if (type !== 'revert' && g.edited == null) { g.type = type; fetch(`/api/changes/learn-style?repo=${encodeURIComponent(cs.repo)}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-changes': '1' }, body: JSON.stringify({ type, emoji: e }) }).catch(() => {}); } draw(); } }); }
   if ((b = t('[data-moveopen]'))) return b.dataset.dragged ? undefined : openMoveMenu(b);
   if ((b = t('[data-more]'))) return openMoreMenu(b);
   if (t('[data-regroup]')) return regroup();
@@ -1097,7 +1139,7 @@ function onClick(e) {
     if (cs.bodyOpen.has(id)) { cs.bodyOpen.delete(id); return draw(); }
     cs.bodyOpen.add(id); draw(); return host.querySelector(`[data-body="${CSS.escape(id)}"]`)?.focus();
   }
-  if ((b = t('[data-reset]'))) { groupById(b.dataset.reset).edited = null; return draw(); }
+  if ((b = t('[data-reset]'))) { groupById(b.dataset.reset).edited = null; draw(); return renameReshaped([b.dataset.reset]); }
   if ((b = t('[data-dismiss]'))) { cs.banner = null; return draw(); }
   if ((b = t('[data-regroup]'))) return regroup();
   if ((b = t('[data-discard]'))) {
@@ -1205,6 +1247,7 @@ function moveFile(p, fromId, to) {
   const learnTo = dest.files.filter((x) => x !== p);
   give(from, dest, p);
   cs.groups = cs.groups.filter((g) => g.files.length);
+  renameReshaped([from.id, dest.id]);
   cs.justMoved = p + '|' + dest.id; clearTimeout(cs.movedT); cs.movedT = setTimeout(() => { cs.justMoved = null; }, 1200);
   draw();
   // remember this correction for next time
