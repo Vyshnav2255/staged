@@ -149,7 +149,7 @@ staged lives at http://localhost:4321. Run `staged` (or `npx staged-app`) again 
 **From source.** To read the code first, or to send a pull request:
 
 ```sh
-git clone --branch v1.2.0 https://github.com/Vyshnav2255/staged.git
+git clone --branch v1.3.0 https://github.com/Vyshnav2255/staged.git
 cd staged
 npm start
 ```

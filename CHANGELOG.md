@@ -2,6 +2,32 @@
 
 All notable changes to staged.
 
+## v1.3.0 · 4 Dec 2026
+
+staged v1.3.0 is out 🦦 Less terminal than ever: start repos, switch branches and put things on GitHub without leaving the app, and pushes that check themselves first.
+
+### New
+- **Start from any folder.** “New repo” on Home turns a folder into a git repo, and “Put on GitHub” in a local repo’s header gets it online in a few clicks.
+- **Switch branches from the header.** The branch name in a repo’s header is now a menu, so switching is one click.
+- **Pushes check themselves.** Before you push, staged looks at each commit and tells you if one needs a file or chunk that’s still sitting in your changes. It says why, and “Add it” slips that piece into the right commit, quietly, without reloading anything. Changed your mind? Undo.
+- **Search everywhere.** Find commits, releases and repos by typing.
+- **Publish a release that was only tagged.** Tags without a GitHub Release get a Publish button.
+- **What’s new, right in the update notice.** The sidebar update card now shows the release notes.
+
+### Better
+- **Even tidier commits.** Grouping reads your changes better, so mixed piles split into commits that each work on their own.
+- **Gitmoji look like little pictures now,** in full colour.
+- **A pixel charge on push.** Handing your commits over to GitHub got a new pixel animation.
+- New toasts: a dark pill with a coloured icon and a quiet spinner while things work.
+- Skeletons show the shape of what’s coming instead of a blank page, and empty pages got two-ink illustrations.
+- Shrink remembers files that are already small, so it stops offering them.
+- The stash card, receipt grid and paint panel were reworked, and animations got a polish.
+- If the push check can’t reach GitHub, it says “Couldn’t check right now” instead of guessing.
+
+### Fewer buttons, less thinking
+- Gone: the latest commits list on Home.
+- Sort again and Add all stay usable while a commit is in progress.
+
 ## v1.2.0 · 26 Nov 2026
 
 staged v1.2.0 is out 🦚 A big little update: tidier commits, a cosier home, and everything feels a bit bouncier.
