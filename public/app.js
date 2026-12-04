@@ -5,7 +5,7 @@ import { openGithub, closeGithub, githubButton } from './github.js';
 import { mountCommit, refreshCommit, setPanelRoute, openPanel, refreshCart, openStatement, renameLast, applyStyle, learnedStyle } from './commit-view.js';
 import { mountTree } from './tree.js';
 import { bar } from './bar.js';
-import { mountKinds, openMedia, weightSummary, weightSeries, primeWeight } from './health.js';
+import { mountKinds, openMedia } from './health.js';
 import { mountHome, homeHeadline } from './today.js';
 import { mountReadme } from './readme.js';
 import { mountAbout } from './about.js';
@@ -235,34 +235,11 @@ function greeting() {
 }
 
 // ---------- render: stats ----------
-// The stats card is one timeline: every week of the range once, oldest on the left, this week on the right.
-// Two lanes share the same columns: the work (one rounded pill per week, stacked by commit type) and the
-// repo's weight (a line). A sentence on top says where things stand; pointing at a week bands it through both lanes and swaps the sentence for that week.
-const fmtBytes = (b) => b >= 1048576 ? `${(b / 1048576).toFixed(b >= 10485760 ? 0 : 1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`;
-// weekly buckets for the range, oldest first
-function statWeeks(list) {
-  const n0 = RANGES[range()];
-  const oldest = list.length ? Math.min(...list.map((c) => c.t)) : Date.now();
-  const n = n0 === Infinity ? Math.min(104, Math.round((weekStart(Date.now()) - weekStart(oldest)) / WEEK) + 1) : n0;
-  const now = weekStart(Date.now());
-  const out = Array.from({ length: n }, (_, i) => ({ t: now - (n - 1 - i) * WEEK, cs: [] }));
-  for (const c of list) { const i = n - 1 - Math.round((now - weekStart(c.t)) / WEEK); if (i >= 0 && i < n) out[i].cs.push(c); }
-  return out;
-}
+// The stats card: commits, lines changed and features shipped in the range, each against the previous range.
 let statList = [];
 function renderStats(list) {
   statList = list;
-  if (state.repo !== 'all') primeWeight({ ...ctxFor('week'), onWeight: paintStats }); // the weight arrives after the commits
   paintStats();
-}
-// The weight line: the area is an HTML box clipped to the series, so its stripes are the Repo weight bar's own CSS
-// stripes at 1:1 pixels (never stretched); the stroke does not scale and has round caps; the right end is a round dot.
-function weightLine(v, mark) {
-  const max = Math.max(...v) * 1.16 || 1, n = v.length - 1;
-  const X = (i) => +((i / n) * 100).toFixed(3), Y = (x) => +(100 - (x / max) * 100).toFixed(3);
-  return `<div class="tl-area" style="clip-path:polygon(0% 100%, ${v.map((x, i) => `${X(i)}% ${Y(x)}%`).join(', ')}, 100% 100%)"></div>
-    <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><polyline points="${v.map((x, i) => `${X(i)},${Y(x)}`).join(' ')}" class="tl-line"/></svg>
-    ${mark != null && mark > 0 && mark < n ? `<i class="tl-dot is-jump" style="left:${X(mark)}%;top:${Y(v[mark])}%"></i>` : ''}<i class="tl-dot" style="left:100%;top:${Y(v[n])}%"></i>`;
 }
 function paintStats() {
   const el = $('#stats'), repo = state.repo;
@@ -282,21 +259,10 @@ function paintStats() {
     const cls = d === 0 ? '' : d > 0 ? 'up' : 'down';
     return `<div class="stat-delta mono ${cls}">${d === 0 ? 'same' : `${d > 0 ? '+' : '−'}${compact(Math.abs(d))}`}${first ? ` vs previous ${range()}` : ''}</div>`;
   };
-  // Repo weight: what the repo weighs now, and how much it grew or shrank across the range.
-  const ws = weightSeries(repo), wsum = weightSummary(repo);
-  let wd = '';
-  if (ws && ws.v.length) {
-    const from = n === Infinity ? -Infinity : rangeStart();
-    let before = 0;
-    ws.t.forEach((t, i) => { if (t < from) before = ws.v[i]; });
-    const d = ws.v[ws.v.length - 1] - (n === Infinity ? 0 : before);
-    wd = `<div class="stat-delta mono ${d > 0 ? 'heavier' : d < 0 ? 'up' : ''}">${Math.abs(d) < 1024 ? 'same' : `${d > 0 ? '+' : '−'}${fmtBytes(Math.abs(d))}`}${n === Infinity ? ' all time' : ` in ${range()}`}</div>`;
-  }
   el.innerHTML = [
     ['Commits', fmt.format(a.commits), delta('commits', true)],
     ['Lines changed', `${compact(a.add + a.del)} <small><span style="color:var(--add)">+${compact(a.add)}</span> <span style="color:var(--del)">−${compact(a.del)}</span></small>`, delta('lines')],
     ['Features shipped', fmt.format(a.feat), delta('feat')],
-    ['Repo weight', wsum ? fmtBytes(wsum.total) : ws ? fmtBytes(0) : '…', wd],
   ].map(([l, v, d]) => `<div class="stat"><div class="stat-label">${l}</div><div class="stat-value">${v}</div>${d}</div>`).join('');
 }
 // the week under the pointer is banded through every lane and read out in words
@@ -718,10 +684,10 @@ function renderStack() {
 // Repo weight sits beside the Codebase card on a repo's Overview; its media line opens the Media panel.
 function renderWeight() {
   const el = $('#weight');
-  // Beside Codebase: what the repo is made of (the weight per week is the Repo weight graph in the stats card).
+  // Beside Codebase: what the repo is made of.
   if (state.repo === 'all' || state.view !== 'week') { el.hidden = true; el.innerHTML = ''; return; } // Overview only
   el.hidden = false;
-  mountKinds(el, { ...ctxFor('week'), onWeight: paintStats });
+  mountKinds(el, ctxFor('week'));
 }
 
 // The branch switcher: after a switch, the repo's history, cart and changes all follow the new branch.
