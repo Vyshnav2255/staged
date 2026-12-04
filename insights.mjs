@@ -289,11 +289,16 @@ export function insightRoutes({ git, listRepos, repoDir, onIncoming }) {
     }
     const st = await git(dir, ['status', '--porcelain=v1', '-z', '-uall']).catch(() => '');
     for (const p of st.split('\0').filter(Boolean)) { const f = p.slice(3); if (IMG.test(f) || VID.test(f)) seen.set(f, { path: f, committed: false }); }
+    // Shrink notes the files it has been through and the size it left them at (shrink.mjs rememberDone):
+    // while a file still weighs that, there's nothing more Shrink can do for it, so it isn't flagged again.
+    let shrunk = {};
+    try { shrunk = JSON.parse(fs.readFileSync(path.join((await git(dir, ['rev-parse', '--absolute-git-dir'])).trim(), 'staged-trash', 'shrink-done.json'), 'utf8')); } catch {}
     const items = [];
     for (const it of seen.values()) {
       let bytes = 0;
       try { bytes = fs.statSync(path.join(dir, it.path)).size; } catch { continue; }
       const issues = [];
+      if (shrunk[it.path] === bytes) { items.push({ ...it, bytes, issues, shrunk: true, ...(VID.test(it.path) ? { kind: 'video' } : {}) }); continue; }
       if (VID.test(it.path)) {
         // Videos: big is relative, so only flag the heavy ones (and .mov, which browsers handle badly).
         if (bytes > 10 * 1024 * 1024) issues.push('over 10 MB');
@@ -428,6 +433,59 @@ export function insightRoutes({ git, listRepos, repoDir, onIncoming }) {
       const dir = await repoDir(name);
       if (!dir) return fail('No such repo', 404);
 
+      // Branches from the header: switch, create, rename, delete, and publish a new one to the remote.
+      if (p === '/api/x/branch' && req.method === 'POST') {
+        const body = await readJson(req);
+        const act = String(body.act || ''), name = String(body.name || '').trim(), to = String(body.to || '').trim();
+        const valid = async (n) => n && !n.startsWith('-') && await git(dir, ['check-ref-format', '--branch', n]).then(() => true, () => false);
+        const exists = (n) => git(dir, ['rev-parse', '-q', '--verify', `refs/heads/${n}`]).then(() => true, () => false);
+        const why = (e) => String(e.stderr || e.message || '').trim();
+        const done = async () => { const up = await upstreamCounts(dir); onIncoming && onIncoming({ repo: url.searchParams.get('repo'), behind: up.behind, ahead: up.ahead, branch: true }); };
+        try {
+          if (act === 'switch') {
+            if (!await valid(name)) return fail('That isn’t a branch name', 400);
+            // a branch that's only on the remote gets a local copy that tracks it
+            const local = await exists(name);
+            const remoteRef = !local && (await git(dir, ['for-each-ref', '--format=%(refname:short)', `refs/remotes/*/${name}`]).catch(() => '')).split('\n').filter(Boolean)[0];
+            await git(dir, remoteRef ? ['switch', '--track', remoteRef] : ['switch', name]);
+          } else if (act === 'create') {
+            if (!await valid(name)) return fail('Branch names can’t have spaces, ~ ^ : ? * [ or start with a dash. Try something like fix/login-button.', 400);
+            if (await exists(name)) return fail(`${name} already exists`, 409);
+            await git(dir, ['switch', '-c', name, ...(body.from ? [String(body.from)] : [])]);
+          } else if (act === 'rename') {
+            if (!await exists(name)) return fail(`${name} isn't here anymore`, 404);
+            if (!await valid(to)) return fail('That name won’t work as a branch name', 400);
+            if (await exists(to)) return fail(`${to} already exists`, 409);
+            await git(dir, ['branch', '-m', name, to]);
+          } else if (act === 'delete') {
+            const head = (await git(dir, ['rev-parse', '--abbrev-ref', 'HEAD'])).trim();
+            if (name === head) return fail('Switch to another branch first, then delete this one.', 409);
+            try { await git(dir, ['branch', body.force ? '-D' : '-d', name]); }
+            catch (e) { if (/not fully merged/i.test(why(e))) return send(res, 409, JSON.stringify({ error: `${name} has commits that aren't on any other branch.`, code: 'unmerged' })), true; throw e; }
+          } else if (act === 'delete-remote') {
+            // origin/test: deletes the branch on the remote itself. If someone already deleted it there,
+            // just forget the stale copy (fetch --prune), so it stops showing.
+            const remotes = (await git(dir, ['remote'])).split('\n').filter(Boolean);
+            const rem = remotes.find((r) => name.startsWith(r + '/')), br = rem ? name.slice(rem.length + 1) : '';
+            if (!rem || !br || br.startsWith('-')) return fail('That isn’t a branch on a remote', 400);
+            try { await git(dir, ['push', rem, '--delete', br]); }
+            catch (e) { if (!/remote ref does not exist|unable to delete .*: remote ref/i.test(why(e))) throw e; }
+            await git(dir, ['fetch', rem, '--prune']).catch(() => {});
+            await git(dir, ['update-ref', '-d', `refs/remotes/${rem}/${br}`]).catch(() => {});
+          } else if (act === 'publish') {
+            const head = (await git(dir, ['rev-parse', '--abbrev-ref', 'HEAD'])).trim();
+            await git(dir, ['push', '-u', 'origin', head]);
+          } else return fail('Unknown branch action', 400);
+        } catch (e) {
+          const msg = why(e);
+          const files = [...msg.matchAll(/^\t(.+)$/gm)].map((m) => m[1].trim());
+          if (/would be overwritten|commit your changes or stash/i.test(msg)) return send(res, 409, JSON.stringify({ error: `Your uncommitted changes${files.length ? ' to ' + files.slice(0, 3).join(', ') + (files.length > 3 ? ` and ${files.length - 3} more` : '') : ''} would be lost. Commit them first, then switch.`, code: 'dirty', files })), true;
+          throw new Error(msg.split('\n').filter(Boolean).pop() || 'git said no');
+        }
+        await done();
+        const [up, br] = await Promise.all([upstreamCounts(dir), branches(dir)]);
+        return ok({ ...up, branches: br, current: br.find((b) => b.current)?.name || '' });
+      }
       if (p === '/api/x/state') {
         const [up, br, st, oc, tag] = await Promise.all([upstreamCounts(dir), branches(dir), stashes(dir), oldestChange(dir), lastTag(dir)]);
         return ok({ ...up, branches: br, stashes: st, ...oc, lastTag: tag });

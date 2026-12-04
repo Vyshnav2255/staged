@@ -184,6 +184,19 @@ export function shrinkRoutes({ repoDir, here }) {
     return st.split('\0').some(Boolean);
   }
   const run_git = (dir, args) => run('git', args, { cwd: dir }).catch(() => '');
+  // Files Shrink has already been through, by path and the size it left them at. The Media list leaves a file out
+  // while it still weighs exactly that: it was either shrunk already or is about as small as it gets.
+  const doneFile = async (dir) => path.join(await gitDir(dir), 'staged-trash', 'shrink-done.json');
+  async function rememberDone(dir, results) {
+    const f = await doneFile(dir);
+    let memo = {}; try { memo = JSON.parse(fs.readFileSync(f, 'utf8')); } catch {}
+    let changed = false;
+    for (const r of results) {
+      if (r.after != null) { memo[r.newPath || r.path] = r.after; changed = true; }
+      else if (r.skipped && r.before != null) { memo[r.path] = r.before; changed = true; }
+    }
+    if (changed) { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify(memo)); }
+  }
 
   const readBody = (r) => new Promise((resolve) => { let b = ''; r.on('data', (d) => { b += d; }); r.on('end', () => { try { resolve(JSON.parse(b || '{}')); } catch { resolve({}); } }); });
 
@@ -221,6 +234,7 @@ export function shrinkRoutes({ repoDir, here }) {
         const renames = results.filter((r) => r.newPath).map((r) => ({ from: r.path, to: r.newPath }));
         const refs = await updateRefs(dir, renames, backup);
         const done = results.filter((r) => r.after != null);
+        await rememberDone(dir, results).catch(() => {});
         for (const r of done) entry.files.push({ path: r.path, newPath: r.newPath, before: r.before, after: r.after, links: refs.files.length && r.newPath ? refs.count : 0 });
         if (done.length || entry.files.length) await writeRuns(dir, runs); else await writeRuns(dir, runs.filter((r) => r !== entry));
         return ok({ results, refs: refs.count, saved: done.reduce((s, r) => s + r.before - r.after, 0), shrunk: done.length, run: id });

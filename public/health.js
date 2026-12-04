@@ -294,6 +294,9 @@ function mediaBody() {
   const busy = sh.busy.size > 0;
   const ready = rows.filter((r) => !r.result && !blocker(r) && !sh.busy.has(r.path));
   const isDone = (r) => r.result && r.result.after != null;
+  // Shrink tried it and it was already about as small as it gets: it stays listed (and weighed) until the panel is next opened
+  const isSmall = (r) => !!(r.result?.skipped && r.result.before != null);
+  const small = rows.filter(isSmall);
   const done = rows.filter(isDone);
   for (const r of done) tick(keyOf(r), r.result.after, guess({ ...r, path: r.was || r.path, bytes: r.result.before }));
   const total = rows.reduce((a, r) => a + (isDone(r) ? r.result.before : r.bytes), 0);
@@ -314,7 +317,8 @@ function mediaBody() {
       + stats([['Was', bytes(total)], [done.length === 1 ? 'File' : 'Files', String(done.length)], [`${Math.round((total - now) / total * 100)}% lighter`, `<span data-tick-saved>−${bytes(total - was)}</span>`, 'is-saved']],
         links ? `${plural(links, 'link')} updated to the new files` : 'Same names, lighter files', '<span class="md-pend">Not committed</span>');
   } else {
-    right = ready.length ? `<button class="btn-primary md-all" data-sh-all>${ready.length === 1 ? 'Shrink it' : `Shrink all ${ready.length}`}</button>` : '';
+    right = ready.length ? `<button class="btn-primary md-all" data-sh-all>${ready.length === 1 ? 'Shrink it' : `Shrink all ${ready.length}`}</button>`
+      : small.length ? `<span class="md-done-note">${icon('Tick02', 14)}${small.length === rows.length ? `${small.length === 1 ? 'It’s' : 'They’re'} already about as small as ${small.length === 1 ? 'it gets' : 'they get'}` : 'Nothing left to shrink'}</span>` : '';
     const can = parts(rows).can;
     read = scale({ total, now: total, state: 'idle' })
       + stats([[rows.length === 1 ? 'File' : 'Files', String(rows.length)], ['Heaviest', bytes(Math.max(...rows.map((r) => r.bytes)))], ['Can save about', can > total * 0.02 ? `−${bytes(can)}` : '—', 'is-can']],
@@ -337,6 +341,7 @@ function mediaBody() {
       : working ? `<span class="sh-busy md-st">${isVideo(r) ? 'Encoding' : 'Shrinking'}<i class="md-dot"></i></span>`
       : queued ? `<span class="md-st muted">Next</span>`
       : why === 'ffmpeg' ? `<button class="text-btn sh-btn" data-copycmd="${esc(sh.tools.ffmpegHint)}" title="Videos need ffmpeg. Copy the install command">${icon('Copy01', 13)}ffmpeg</button>`
+      : isSmall(r) ? `<span class="md-st muted">Already small</span>`
       : why || res?.skipped ? '' : `<button class="text-btn sh-btn" data-sh="${esc(r.path)}" ${busy ? 'disabled' : ''}>Shrink</button>`;
     return `<div class="md-row${d ? ' is-done' : ''}${working ? ' is-working' : ''}${age < 900 ? ' is-new' : ''}" style="${age < 900 ? `--age:-${Math.round(age)}ms` : ''}" title="${esc((r.was && d ? `${r.path}\nwas ${r.was}` : r.path) + (res?.skipped ? `\n${res.skipped}` : !d && r.issues.length ? `\n${r.issues.join(' · ')}` : ''))}">
       ${thumbOf(r)}
@@ -344,12 +349,13 @@ function mediaBody() {
       ${side}${act ? `<span class="md-act">${act}</span>` : ''}
     </div>`;
   };
-  const shown60 = rows.slice(0, 60), todo = shown60.filter((r) => !isDone(r)), fin = shown60.filter(isDone);
-  const both = todo.length && fin.length;
+  const shown60 = rows.slice(0, 60), todo = shown60.filter((r) => !isDone(r) && !isSmall(r)), fin = shown60.filter(isDone), tiny = shown60.filter(isSmall);
+  const both = [todo, fin, tiny].filter((l) => l.length).length > 1;
   // group headers only when both groups show
   const sec = (label, list, extra = '') => list.length ? `${both ? `<div class="md-sec"><span>${label}</span><span class="md-n">${list.length}</span>${extra}</div>` : ''}${list.map(rowHtml).join('')}` : '';
   const list = sec('To shrink', todo, todo.length ? `<span class="md-sec-r">${bytes(todo.reduce((a, r) => a + r.bytes, 0))}</span>` : '')
-    + sec('Shrunk', fin);
+    + sec('Shrunk', fin)
+    + sec('Already small', tiny);
   return `<div class="md-head"><div class="md-read">${read}</div>${right ? `<div class="md-cta">${right}</div>` : ''}</div>
     <div class="md-list">${list}</div>`;
 }

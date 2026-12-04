@@ -2574,6 +2574,10 @@ body:has(.hx) .head-meta, body:has(.hx) .head-meta .home-date { font-family: "Ak
 .gh-first { display: flex; align-items: flex-start; gap: 8px; margin: 0 8px; font-size: 12.5px; line-height: 1.4; color: var(--ink-2); cursor: pointer; }
 .gh-first input { margin: 2px 0 0; accent-color: var(--ink); }
 
+/* Media: Shrink tried every file and none could get smaller. Said in the header, where Shrink all was. */
+.md-done-note { flex: 1 1 auto; display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 34px; border-radius: 9px; font-size: 13px; color: var(--ink-2); box-shadow: inset 0 0 0 .5px var(--line-strong); }
+.md-done-note .ic { color: var(--logo-2); }
+
 /* ---------- skeletons: grey shapes where content is about to land (no "Reading…" text) ---------- */
 .sk { display: block; height: 10px; border-radius: 5px; background: linear-gradient(100deg, color-mix(in srgb, var(--ink) 8%, var(--surface)) 30%, color-mix(in srgb, var(--ink) 3%, var(--surface)) 50%, color-mix(in srgb, var(--ink) 8%, var(--surface)) 70%) 0 0 / 300% 100%; animation: skel 1.4s ease-in-out infinite; flex: none; }
 .sk-t { height: 12px; } .sk-s { height: 8px; } .sk-ic { width: 16px; height: 16px; border-radius: 5px; }
