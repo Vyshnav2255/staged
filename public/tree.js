@@ -128,10 +128,10 @@ function refPills(refs, isHead) {
 
 function draw(animate) {
   if (!host || ctx.view !== 'tree') return;
-  if (st.error) { host.innerHTML = `<div class="empty"><h3>Couldn't read the tree</h3><p>${esc(st.error)}</p></div>`; return; }
+  if (st.error) { host.innerHTML = `<div class="empty">${ART_ERROR}<h3>Couldn't read the tree</h3><p>${esc(st.error)}</p></div>`; return; }
   if (!st.data) return;
   const { commits, head } = st.data;
-  const q = (ctx.q || '').toLowerCase();
+  const q = (ctx.q || '').trim().toLowerCase();
   const { rows, edges, width } = layout(commits);
   const total = commits.length;
   const gw = PAD * 2 + (width - 1) * LANE;
