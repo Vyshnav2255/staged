@@ -2551,6 +2551,29 @@ body:has(.hx) .head-meta, body:has(.hx) .head-meta .home-date { font-family: "Ak
 .nr-empty { padding: 10px 8px; font-size: 12.5px; line-height: 1.4; color: var(--muted); }
 .nr-foot { display: flex; padding: 6px 2px 2px; border-top: var(--dash); }
 .nr-foot .text-btn { height: 28px; padding: 0 8px; font-size: 12.5px; gap: 6px; }
+/* Put on GitHub (2026-11-30): name, private or public, then one button. */
+.gh-menu { position: fixed; z-index: 80; padding: 6px; display: flex; flex-direction: column; gap: 8px; }
+.gh-menu.is-busy { cursor: progress; } .gh-menu.is-busy :is(.gh-go, .gh-vis) { opacity: .55; pointer-events: none; }
+.gh-field { display: flex; flex-direction: column; gap: 4px; padding: 0 8px; font-size: 12px; color: var(--muted); }
+.gh-field input { height: 34px; padding: 0 10px; border: 0; border-radius: 8px; outline: 0; box-shadow: inset 0 0 0 .5px var(--line-strong); background: var(--surface); font: 13px "Akt", ui-sans-serif, system-ui, sans-serif; color: var(--ink); }
+.gh-field input:focus { box-shadow: inset 0 0 0 .5px var(--muted); }
+.gh-vis { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin: 0 8px; padding: 3px; border-radius: 9px; background: var(--hover); }
+.gh-menu .gh-vis button { display: inline-flex; justify-content: center; gap: 6px; padding: 0; height: 28px; border-radius: 7px; color: var(--muted); }
+.gh-menu .gh-vis button[aria-checked="true"] { background: var(--surface); color: var(--ink); box-shadow: 0 0 0 .5px var(--line-strong); }
+.gh-menu .gh-go { display: inline-flex; align-items: center; justify-content: center; gap: 8px; margin: 2px 8px 6px; height: 36px; padding: 0 14px; border-radius: 9px; grid-template-columns: none; color: var(--surface); background: var(--ink); }
+.gh-menu .gh-go:hover { background: var(--ink); opacity: .9; }
+.gh-wait { display: flex; align-items: center; gap: 8px; padding: 2px 8px 4px; font-size: 12.5px; color: var(--muted); }
+.gh-spin { width: 12px; height: 12px; box-sizing: border-box; border-radius: 50%; border: 1.5px solid var(--line-strong); border-top-color: var(--ink-2); animation: gh-spin .8s linear infinite; }
+@keyframes gh-spin { to { transform: rotate(360deg); } }
+.gh-problem { display: flex; gap: 6px; margin: 0 8px; font-size: 12px; line-height: 1.4; color: #b45309; }
+.gh-problem .ic { flex: none; margin-top: 2px; }
+:root[data-theme="dark"] .gh-problem { color: #fbbf24; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .gh-problem { color: #fbbf24; } }
+.gh-foot { justify-content: space-between; }
+.gh-foot a.text-btn { text-decoration: none; }
+.gh-first { display: flex; align-items: flex-start; gap: 8px; margin: 0 8px; font-size: 12.5px; line-height: 1.4; color: var(--ink-2); cursor: pointer; }
+.gh-first input { margin: 2px 0 0; accent-color: var(--ink); }
+
 /* ---------- Two-ink empty states (2026-12-01) ----------
    Same print style as the website's feature cards: a 1.25px dark-green key line
    over off-register inks (lime, mid green, halftone dots) with paper grain.

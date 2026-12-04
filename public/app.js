@@ -1,6 +1,7 @@
 import { icon } from './icons.js';
 import { emojify } from './fluent.js';
 import { openNewRepo, closeNewRepo } from './newrepo.js';
+import { openGithub, closeGithub, githubButton } from './github.js';
 import { mountCommit, refreshCommit, setPanelRoute, openPanel, openStatement, renameLast, applyStyle, learnedStyle } from './commit-view.js';
 import { mountTree } from './tree.js';
 import { bar } from './bar.js';
@@ -187,12 +188,13 @@ function renderHeader() {
     const hl = isHome() ? homeHeadline() : null;
     $('#title').textContent = hl?.title || greeting();
     $('#meta').innerHTML = `<span class="home-sub">${esc(hl?.sub || '')}</span><span class="home-date">${icon('Calendar03', 13)}${new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date())}</span>`;
-    gh.hidden = true;
+    gh.hidden = true; $('#ghPutBtn').hidden = true;
   } else {
     const r = repos[0];
     $('#title').textContent = r.name;
-    $('#meta').innerHTML = `<span>${icon('GitBranch', 13)}${esc(r.branch)}</span>`;
+    $('#meta').innerHTML = branchButton(r.branch);
     gh.hidden = !r.remote;
+    { const pb = $('#ghPutBtn'); pb.hidden = !!r.remote || GLOBAL_VIEWS.includes(state.view); if (!pb.innerHTML) pb.innerHTML = githubButton(); }
     gh.href = r.remote || '#';
     { const h = hostOf(r); gh.innerHTML = icon(h.icon, 16); gh.title = `Open ${r.name} on ${h.name}`; gh.setAttribute('aria-label', gh.title); }
     const rs = state.repoState && state.repoState.repo === r.name ? state.repoState : null;
@@ -927,6 +929,16 @@ function goHome() {
 $('#brandHome').addEventListener('click', (e) => { e.preventDefault(); goHome(); });
 // Pushing happens in the side panel (hold to push). This button brings the panel back after you close it.
 $('#pushBtn').addEventListener('click', () => { closeDock(); openPanel(); });
+$('#newRepoBtn').addEventListener('click', (e) => openNewRepo(e.currentTarget, async (name) => {
+  await load(false);
+  const r = (state.data?.repos || []).find((x) => x.name === name || x.name.startsWith(name + ' ('));
+  if (r) { state.repo = r.name; state.view = 'commit'; state.repoState = null; render(); refreshRepoState(); scrollTo({ top: 0 }); const tryOpen = (n = 0) => { const pb = $('#ghPutBtn'); if (pb.hidden || !pb.offsetWidth) { if (n < 30) setTimeout(() => tryOpen(n + 1), 100); return; } openGithub(pb, r.name, afterGithub); }; tryOpen(); }
+}));
+// Once a repo is on GitHub, read the repos again so the header shows its GitHub link.
+const afterGithub = async () => { await load(false); state.repoState = null; refreshRepoState(); };
+$('#ghPutBtn').addEventListener('click', (e) => openGithub(e.currentTarget, state.repo, afterGithub));
+addEventListener('hashchange', closeGithub);
+addEventListener('hashchange', closeNewRepo);
 initPalette((q) => {
   const items = [];
   const repos = state.data ? state.data.repos : [];

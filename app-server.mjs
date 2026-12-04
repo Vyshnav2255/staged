@@ -302,7 +302,9 @@ async function readRepo(name, dir) {
     // A repo with no commits yet (just after "Turn on git"): show it, so its first commit can be made.
     try { await git(dir, ['rev-parse', '--git-dir']); } catch { return null; }
     const branch = await git(dir, ['symbolic-ref', '--short', 'HEAD']).then((x) => x.trim()).catch(() => 'main');
-    return { name, branch, remote: '', provider: '', head: '', commits: [], tags: [], hasWorkflows: false, dirty: await status() };
+    // It can already be connected to GitHub (Put on GitHub before a first commit): show that too.
+    const web = toWeb(await git(dir, ['remote', 'get-url', 'origin']).then((s) => s.trim()).catch(() => ''));
+    return { name, branch, remote: web.url, provider: web.provider, head: '', commits: [], tags: [], hasWorkflows: false, dirty: await status() };
   }
   const dirty = await status();
   const cached = repoCache.get(name);

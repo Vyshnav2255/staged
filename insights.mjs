@@ -29,6 +29,37 @@ function ghRelease(cwd, tag, notes) {
   });
 }
 
+// Whether a tag already has a GitHub Release: gh when it's signed in, else GitHub's public API
+// (which answers for public repos). Unknown counts as yes, so nothing is offered by mistake.
+const releaseSeen = new Map();
+async function hasRelease(cwd, gh, tag) {
+  const k = gh + '@' + tag;
+  if (releaseSeen.get(k)) return true;
+  const viaGh = await new Promise((resolve) => {
+    const tries = ['gh', '/opt/homebrew/bin/gh', '/usr/local/bin/gh'];
+    const next = () => {
+      const bin = tries.shift();
+      if (!bin) return resolve(null);
+      execFile(bin, ['release', 'view', tag, '--json', 'tagName'], { cwd, timeout: 15000 }, (err, out, er) => {
+        if (err && err.code === 'ENOENT') return next();
+        if (!err) return resolve(true);
+        resolve(/not found|could not find/i.test(String(er)) ? false : null);
+      });
+    };
+    next();
+  });
+  let seen = viaGh;
+  if (seen == null) {
+    try {
+      const r = await fetch(`https://api.github.com/repos/${gh}/releases/tags/${encodeURIComponent(tag)}`, { headers: { accept: 'application/vnd.github+json' }, signal: AbortSignal.timeout(8000) });
+      // a 404 only means "no release" when the repo itself answers (private repos 404 everything)
+      seen = r.status !== 404 ? true : !(await fetch(`https://api.github.com/repos/${gh}`, { signal: AbortSignal.timeout(8000) }).then((x) => x.ok, () => false));
+    } catch { seen = true; }
+  }
+  if (seen) releaseSeen.set(k, true);
+  return seen;
+}
+
 export function insightRoutes({ git, listRepos, repoDir, onIncoming }) {
   const weightCache = new Map(); // sha -> totals (Health: site weight)
 
@@ -130,8 +161,24 @@ export function insightRoutes({ git, listRepos, repoDir, onIncoming }) {
     try {
       const out = (await git(dir, ['rev-list', '--left-right', '--count', 'HEAD...@{u}'])).trim().split(/\s+/);
       return { ahead: +out[0], behind: +out[1], upstream: (await git(dir, ['rev-parse', '--abbrev-ref', '@{u}'])).trim() };
-    } catch { return { ahead: 0, behind: 0, upstream: '' }; }
+    } catch {
+      // A branch made here that isn't on the remote yet: its commits that no remote has are still to push.
+      const remotes = (await git(dir, ['remote']).catch(() => '')).trim();
+      const ahead = remotes ? +(await git(dir, ['rev-list', '--count', 'HEAD', '--not', '--remotes']).catch(() => '0')).trim() || 0 : 0;
+      return { ahead, behind: 0, upstream: '', unpublished: !!remotes };
+    }
   }
+
+  // Tags on the remote, asked without prompts and with a time limit. null when the remote can't be reached.
+  function remoteTags(dir) {
+    return new Promise((resolve) => {
+      execFile('git', ['ls-remote', '--tags', '--refs', 'origin'], {
+        cwd: dir, timeout: 15000,
+        env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_SSH_COMMAND: process.env.GIT_SSH_COMMAND || 'ssh -o BatchMode=yes -o ConnectTimeout=10' },
+      }, (err, out) => resolve(err ? null : new Set(String(out).split('\n').map((l) => l.split('refs/tags/')[1]).filter(Boolean))));
+    });
+  }
+  const readVersion = (dir) => { try { return JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')).version || null; } catch { return null; } };
 
   async function branches(dir) {
     const head = (await git(dir, ['rev-parse', '--abbrev-ref', 'HEAD']).catch(() => '')).trim();
@@ -416,15 +463,158 @@ export function insightRoutes({ git, listRepos, repoDir, onIncoming }) {
         }
         return ok({ pushed: true, output: String(out || '') });
       }
+      // Put a repo that's only on this Mac on GitHub. With gh signed in, staged makes the GitHub repo
+      // itself. Without it, GitHub's own "new repo" page opens filled in, and staged connects the repo
+      // as soon as it exists there (it asks every few seconds), then sends your commits up.
+      if (p === '/api/x/github' && req.method === 'POST') {
+        const body = await readJson(req);
+        const rname = String(body.name || path.basename(dir)).trim().replace(/[^\w.-]+/g, '-').replace(/^[-.]+|[-.]+$/g, '').slice(0, 100);
+        if (!rname) return send(res, 400, JSON.stringify({ error: 'Give the repo a name' })), true;
+        const hasRemote = (await git(dir, ['remote']).catch(() => '')).trim();
+        if (body.act === 'info') return ok({ commits: +((await git(dir, ['rev-list', '--count', 'HEAD']).catch(() => '0')).trim()) || 0, files: (await git(dir, ['status', '--porcelain', '-uall']).catch(() => '')).split('\n').filter(Boolean).length });
+        if (hasRemote && body.act !== 'connect') return send(res, 409, JSON.stringify({ error: 'This repo is already connected to a remote' })), true;
+        let commits = +((await git(dir, ['rev-list', '--count', 'HEAD']).catch(() => '0')).trim()) || 0;
+        const branch = (await git(dir, ['symbolic-ref', '--short', 'HEAD']).catch(() => 'main')).trim() || 'main';
+        // A brand-new repo has nothing to send. With firstCommit, everything in the folder (minus what
+        // .gitignore leaves out) becomes the first commit, so GitHub gets your files, not an empty repo.
+        const firstCommit = async () => {
+          if (commits || !body.firstCommit) return;
+          await git(dir, ['add', '-A']);
+          await git(dir, ['commit', '-m', `🎉 Started ${path.basename(dir)}`]).catch((e) => { throw new Error(/identity|user\.email|user\.name/i.test(String(e.stderr || e.message)) ? 'Git doesn’t know your name and email yet, so it can’t make the first commit. Set them in Settings, or run git config --global user.email' : String(e.stderr || e.message).trim().split('\n').pop()); });
+          commits = 1;
+        };
+        const quiet = { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_SSH_COMMAND: process.env.GIT_SSH_COMMAND || 'ssh -o BatchMode=yes -o ConnectTimeout=10' };
+        const run = (bin, argv, opt = {}) => new Promise((resolve) => execFile(bin, argv, { cwd: dir, timeout: 60000, env: quiet, ...opt }, (err, out, er) => resolve({ err, out: String(out || ''), er: String(er || '') })));
+        // Who you are on GitHub, read from your other repos' remotes (and whether you use SSH or HTTPS).
+        const others = await listRepos().catch(() => []);
+        const owners = new Map(); let ssh = 0, https = 0;
+        for (const r of others) {
+          const u = (await git(r.dir, ['remote', 'get-url', 'origin']).catch(() => '')).trim(), gh = githubRepo(u);
+          if (!gh) continue;
+          const o = gh.split('/')[0]; owners.set(o, (owners.get(o) || 0) + 1);
+          if (/^git@|^ssh:/.test(u)) ssh++; else https++;
+        }
+        const owner = String(body.owner || [...owners].sort((a, b) => b[1] - a[1])[0]?.[0] || '').trim();
+        const sshUrl = `git@github.com:${owner}/${rname}.git`, httpsUrl = `https://github.com/${owner}/${rname}.git`;
+        let remoteUrl = owner ? (ssh >= https ? sshUrl : httpsUrl) : '';
+        const connect = async () => {
+          await firstCommit();
+          if (!hasRemote) await git(dir, ['remote', 'add', 'origin', remoteUrl]);
+          else await git(dir, ['remote', 'set-url', 'origin', remoteUrl]);
+          let pushed = false, pushError = '';
+          if (commits) {
+            const r = await run('git', ['push', '-u', 'origin', branch], { timeout: 120000 });
+            pushed = !r.err; if (r.err) pushError = r.er.trim().split('\n').slice(-2).join(' ');
+          }
+          onIncoming && onIncoming({ repo: name, behind: 0, ahead: 0, branch: true });
+          return { connected: true, url: `https://github.com/${owner}/${rname}`, pushed, pushError, commits };
+        };
+        if (body.act === 'connect') {
+          if (!remoteUrl) return send(res, 400, JSON.stringify({ error: 'staged couldn’t tell your GitHub name' })), true;
+          // Ask over the way you usually use first, then the other. "Not found" just means GitHub doesn't
+          // have it yet; anything else (a key GitHub doesn't know, no sign-in) is worth saying out loud.
+          const ways = remoteUrl === sshUrl ? [sshUrl, httpsUrl] : [httpsUrl, sshUrl];
+          const problems = []; let notYet = false;
+          for (const u of ways) {
+            const r = await run('git', ['ls-remote', u], { timeout: 20000 });
+            if (!r.err) { remoteUrl = u; return ok(await connect()); }
+            const msg = (r.er || r.err.message || '').trim();
+            if (/repository not found/i.test(msg)) { notYet = true; continue; }
+            if (/could not read Username|terminal prompts disabled/i.test(msg)) continue; // no saved sign-in for HTTPS: says nothing either way
+            problems.push(/permission denied|publickey/i.test(msg) ? 'GitHub didn’t accept your SSH key' : /host key/i.test(msg) ? 'your Mac hasn’t trusted github.com over SSH yet' : /connect to host|timed out|could not resolve|unable to access|unreachable|refused/i.test(msg) ? 'staged couldn’t reach GitHub' : msg.split('\n')[0]);
+          }
+          // GitHub answered "not there yet" one way: it's reachable, the repo just isn't made yet.
+          return ok({ waiting: true, problem: notYet ? '' : problems[0] || '' });
+        }
+        // act: start. gh first (Homebrew's folder isn't always on PATH for apps).
+        if (body.act === 'start') { const ghBin = await new Promise((r) => execFile('which', ['gh'], (e) => r(!e))) || fs.existsSync('/opt/homebrew/bin/gh') || fs.existsSync('/usr/local/bin/gh'); if (ghBin) await firstCommit(); }
+        for (const bin of ['gh', '/opt/homebrew/bin/gh', '/usr/local/bin/gh']) {
+          const r = await run(bin, ['repo', 'create', rname, body.private === false ? '--public' : '--private', '--source', '.', '--remote', 'origin', ...(commits ? ['--push'] : [])]);
+          if (r.err && r.err.code === 'ENOENT') continue;
+          if (r.err) break; // not signed in, or the name is taken: fall back to the page
+          const made = (await git(dir, ['remote', 'get-url', 'origin']).catch(() => '')).trim();
+          onIncoming && onIncoming({ repo: name, behind: 0, ahead: 0, branch: true });
+          return ok({ connected: true, url: `https://github.com/${githubRepo(made)}`, pushed: !!commits, commits });
+        }
+        if (!owner) return ok({ page: `https://github.com/new?name=${encodeURIComponent(rname)}&visibility=${body.private === false ? 'public' : 'private'}`, needOwner: true });
+        return ok({ page: `https://github.com/new?name=${encodeURIComponent(rname)}&owner=${encodeURIComponent(owner)}&visibility=${body.private === false ? 'public' : 'private'}`, owner, remoteUrl });
+      }
+      // What a release would touch: the version in package.json, commits not pushed yet, and tags
+      // made here that never reached the remote (a release that was tagged but not published).
+      if (p === '/api/x/release-info') {
+        const up = await upstreamCounts(dir);
+        const local = (await git(dir, ['tag', '--list', '--sort=-creatordate', '--format=%(refname:short)']).catch(() => '')).split('\n').filter(Boolean).slice(0, 5);
+        const remote = local.length ? await remoteTags(dir) : new Set();
+        // When the remote can't be asked (an SSH key that needs unlocking, no network), a tag counts as
+        // unpublished while its commit isn't on the upstream branch yet.
+        let pending = remote ? local.filter((t) => !remote.has(t)) : [];
+        if (!remote && up.upstream) for (const t of local) {
+          const onRemote = await git(dir, ['merge-base', '--is-ancestor', `${t}^{commit}`, '@{u}']).then(() => true, () => false);
+          if (!onRemote) pending.push(t);
+        }
+        // On GitHub, the newest tag that did reach the remote but never became a Release (pushed from
+        // the cart, say) can still be published from here.
+        const noRelease = [];
+        const newest = local.find((t) => !pending.includes(t));
+        const ghName = githubRepo((await git(dir, ['remote', 'get-url', 'origin']).catch(() => '')).trim());
+        if (newest && ghName && !(await hasRelease(dir, ghName, newest))) noRelease.push(newest);
+        // the notes written into each of those tags, when they say more than "<repo> <version>"
+        const notes = {};
+        for (const t of [...pending, ...noRelease]) {
+          const body = (await git(dir, ['tag', '-l', '--format=%(contents)', t]).catch(() => '')).trim().replace(new RegExp(`^${t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*\\n+`), '');
+          if (body.includes('\n')) notes[t] = body;
+        }
+        return ok({ pkg: readVersion(dir), ahead: up.ahead, upstream: up.upstream, pending, noRelease, notes });
+      }
       if (p === '/api/x/tag' && req.method === 'POST') {
         const body = await readJson(req);
         const tag = String(body.name || '').trim();
         if (!/^[\w.\-/]+$/.test(tag) || tag.startsWith('-')) return fail('Use a simple tag name like v1.4.0', 400);
         const exists = await git(dir, ['rev-parse', '-q', '--verify', `refs/tags/${tag}`]).then(() => true, () => false);
-        if (exists) return fail(`${tag} already exists`, 409);
-        await git(dir, ['tag', '-a', '--cleanup=verbatim', tag, '-m', String(body.notes || tag).trim() || tag]);
-        if (!body.push) return ok({ tag });
-        await git(dir, ['push', 'origin', tag]).catch((e) => { throw new Error('Tagged, but the push failed: ' + String(e.stderr || e.message).trim().split('\n').pop()); });
+        if (exists && !body.existing) return fail(`${tag} already exists`, 409);
+        if (!exists && body.existing) return fail(`${tag} isn't here anymore`, 404);
+        let bumped = '';
+        if (!exists) {
+          // The release commit comes first, so the tag points at the commit that says "Released x.y.z":
+          // the new version in package.json (and the README's clone command), and these notes at the
+          // top of CHANGELOG.md.
+          const version = tag.replace(/^v/, '');
+          const bump = body.bump && /^\d+\.\d+\.\d+/.test(version) && readVersion(dir) && readVersion(dir) !== version;
+          const files = [...(bump ? ['package.json', ...(fs.existsSync(path.join(dir, 'README.md')) ? ['README.md'] : [])] : []), ...(body.changelog ? ['CHANGELOG.md'] : [])];
+          if (files.length) {
+            if ((await git(dir, ['status', '--porcelain', '--', ...files])).trim()) return fail(`${files.join(', ')} ${files.length > 1 ? 'have' : 'has'} changes that aren't committed. Commit them first, then release.`, 409);
+            if (bump) {
+              const pf = path.join(dir, 'package.json');
+              fs.writeFileSync(pf, fs.readFileSync(pf, 'utf8').replace(/("version"\s*:\s*")[^"]+(")/, `$1${version}$2`));
+              if (files.includes('README.md')) { const rf = path.join(dir, 'README.md'), md = fs.readFileSync(rf, 'utf8'); fs.writeFileSync(rf, md.replace(/--branch v\d+\.\d+\.\d+/g, `--branch v${version}`)); }
+            }
+            if (body.changelog) {
+              const cf = path.join(dir, 'CHANGELOG.md');
+              const date = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }).format(new Date());
+              const section = `## ${tag} · ${date}\n\n${String(body.body || '').trim() || tag}\n\n`;
+              let md = fs.existsSync(cf) ? fs.readFileSync(cf, 'utf8') : `# Changelog\n\nAll notable changes to ${path.basename(dir)}.\n\n`;
+              const esc = tag.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+              const own = md.match(new RegExp(`^## ${esc}(\\s|$)[\\s\\S]*?(?=^## |(?![\\s\\S]))`, 'm'));
+              if (own) md = md.replace(own[0], section);
+              else { const at = md.search(/^## /m); md = at < 0 ? md.trimEnd() + '\n\n' + section : md.slice(0, at) + section + md.slice(at); }
+              fs.writeFileSync(cf, md.trimEnd() + '\n');
+            }
+            await git(dir, ['add', '--', ...files]);
+            await git(dir, ['commit', '-q', '-m', `🔖 Released ${bump || /^\d/.test(version) ? version : tag}`, '--', ...files]);
+            bumped = bump ? version : '';
+          }
+          await git(dir, ['tag', '-a', '--cleanup=verbatim', tag, '-m', String(body.notes || tag).trim() || tag]);
+        }
+        if (!body.push) return ok({ tag, bumped });
+        // Push the branch and the tag together, so the release never points at a commit the remote doesn't have.
+        const up = await upstreamCounts(dir);
+        const branch = (await git(dir, ['rev-parse', '--abbrev-ref', 'HEAD'])).trim();
+        try { await git(dir, ['push', ...(up.upstream ? [] : ['-u']), 'origin', branch, `refs/tags/${tag}`]); }
+        catch (e) {
+          const msg = String(e.stderr || e.message || '');
+          if (/fetch first|non-fast-forward|rejected/i.test(msg)) throw new Error(`Tagged ${tag} here, but the remote has commits you don't have yet. Pull them, then publish ${tag} from Overview.`);
+          throw new Error(`Tagged ${tag} here, but the push failed: ` + msg.trim().split('\n').pop());
+        }
         // On GitHub, publish it as a Release (not just a tag): with the gh CLI when it's signed in,
         // otherwise hand back GitHub's "new release" page already filled in, so one click publishes it.
         const gh = githubRepo((await git(dir, ['remote', 'get-url', 'origin']).catch(() => '')).trim());
