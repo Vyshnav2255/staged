@@ -206,6 +206,7 @@ function renderHeader() {
   push.innerHTML = `${icon('ShoppingCart01', 16)}<span>Cart</span><b>${rs2?.ahead || ''}</b>`;
   push.title = 'Open the cart';
   $('#projectBtn').hidden = state.repo === 'all' || GLOBAL_VIEWS.includes(state.view);
+  { const nb = $('#newRepoBtn'); nb.hidden = !isHome(); if (!nb.innerHTML) nb.innerHTML = `${icon('Add01', 16)}<span>New repo</span>`; }
   paintRunBtn();
   syncDock(GLOBAL_VIEWS.includes(state.view) ? 'all' : state.repo);
   $('#readmeLink').setAttribute('aria-current', state.view === 'readme');
