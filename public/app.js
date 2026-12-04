@@ -1,4 +1,5 @@
 import { icon } from './icons.js';
+import { emojify } from './fluent.js';
 import { mountCommit, refreshCommit, setPanelRoute, openPanel, openStatement, renameLast, applyStyle, learnedStyle } from './commit-view.js';
 import { mountTree } from './tree.js';
 import { bar } from './bar.js';
@@ -523,7 +524,7 @@ function row(c) {
   const sha = c.sha.slice(0, 7);
   return `<div class="row" data-k="${esc(c.repo + ':' + c.sha)}">
     <span class="type ${c.guessed ? 'guessed' : ''}" style="--c:var(--t-${c.type})" title="${c.guessed ? 'Guessed from the message' : esc(c.mark || TYPE_LABEL[c.type])}"><span class="dot" style="background:var(--t-${c.type})"></span>${TYPE_LABEL[c.type]}</span>
-    <span class="subject"><span class="subject-text">${hit(c.text || c.subject)}</span>${areas ? `<span class="areas">${areas}</span>` : ''}</span>
+    <span class="subject"><span class="subject-text">${emojify(hit(c.text || c.subject))}</span>${areas ? `<span class="areas">${areas}</span>` : ''}</span>
     ${showRepo ? `<span class="repo-tag">${esc(c.repo)}</span>` : ''}
     <span class="lines mono"><span class="a">+${compact(c.add)}</span> <span class="d">−${compact(c.del)}</span></span>
     ${c.url ? `<a class="sha mono" href="${esc(c.url)}" target="_blank" rel="noopener" title="${esc(c.author)} · ${dLong.format(d)} ${dTime.format(d)}">${sha}</a>` : `<span class="sha mono" title="${esc(c.author)}">${sha}</span>`}

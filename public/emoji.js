@@ -1,4 +1,5 @@
 import { exitFallbackMs } from './motion.js';
+import { emo } from './fluent.js';
 
 // The gitmoji picker: suggested first, then your recent picks, then everything by kind.
 // Search by meaning, by :code: or by type ("fix", "style"). Arrow keys move, Enter picks.
@@ -91,7 +92,7 @@ export function pickEmoji(anchor, { current, type, suggested = [], onPick }) {
   pop.className = 'emoji-pop';
   pop.setAttribute('role', 'dialog');
   pop.setAttribute('aria-label', 'Pick a gitmoji');
-  const tile = (e) => { const g = BY.get(e); return g ? `<button class="emo ${e === current ? 'is-current' : ''}" data-e="${e}" data-t="${g[2]}" data-s="${esc((g[3] + ' ' + g[1] + ' ' + g[2] + ' ' + g[4]).toLowerCase())}" title="${esc(g[3])}" aria-label="${esc(g[3])}">${e}</button>` : ''; };
+  const tile = (e) => { const g = BY.get(e); return g ? `<button class="emo ${e === current ? 'is-current' : ''}" data-e="${e}" data-t="${g[2]}" data-s="${esc((g[3] + ' ' + g[1] + ' ' + g[2] + ' ' + g[4]).toLowerCase())}" title="${esc(g[3])}" aria-label="${esc(g[3])}">${emo(e)}</button>` : ''; };
   const sug = [...new Set([...(current ? [current] : []), ...suggested.filter((e) => BY.has(e)), ...(SUGGEST[type] || []), '✨', '🐛', '💄'])].slice(0, 6);
   const rec = recent().filter((e) => !sug.includes(e)).slice(0, 6);
   pop.innerHTML = `
@@ -118,7 +119,7 @@ export function pickEmoji(anchor, { current, type, suggested = [], onPick }) {
   const foot = pop.querySelector('.emo-foot');
   const show = (b) => {
     const g = b && BY.get(b.dataset.e);
-    foot.querySelector('.emo-big').textContent = g ? g[0] : '';
+    foot.querySelector('.emo-big').innerHTML = g ? emo(g[0]) : '';
     foot.querySelector('b').textContent = g ? g[3] : 'Hover to see what each one means';
     foot.querySelector('.mono').textContent = g ? `:${g[1]}: · ${g[2]}` : '';
   };

@@ -1,5 +1,6 @@
 // Releases, changelog and feature stories.
 import { icon } from './icons.js';
+import { emojify } from './fluent.js';
 import { mdView } from './md.js';
 import { esc, compact, api, toast, copy, modal, dLong, dShort, dMonth, TYPES, TYPE_LABEL, hostOf } from './ui.js';
 
@@ -28,7 +29,7 @@ export function openStory(name, commits, repo) {
       ${[...byMonth.entries()].map(([m, cs]) => `<div class="story-month mono">${esc(m)}</div>
         ${cs.map((c) => `<div class="story-item">
           <span class="story-dot" style="--c:var(--t-${c.type})"></span>
-          <div class="story-text">${esc(c.text || c.subject)}<div class="mono muted">${dShort.format(new Date(c.t))} · ${TYPE_LABEL[c.type]} · <span class="a">+${compact(c.add)}</span> <span class="d">−${compact(c.del)}</span></div></div>
+          <div class="story-text">${emojify(esc(c.text || c.subject))}<div class="mono muted">${dShort.format(new Date(c.t))} · ${TYPE_LABEL[c.type]} · <span class="a">+${compact(c.add)}</span> <span class="d">−${compact(c.del)}</span></div></div>
         </div>`).join('')}`).join('')}
       <div class="story-month mono">Where it began</div>
     </div>

@@ -386,7 +386,7 @@ function openDay(t) {
   for (const c of commits) { if (!by.has(c.repo)) by.set(c.repo, []); by.get(c.repo).push(c); }
   const row = (c) => `<li class="dp-row">
       <span class="dp-t mono">${clock.format(c.t)}</span>
-      ${c.url ? `<a class="dp-s" href="${esc(c.url)}" target="_blank" rel="noopener" title="${esc(c.subject)}">${esc(c.subject)}</a>` : `<span class="dp-s" title="${esc(c.subject)}">${esc(c.subject)}</span>`}
+      ${c.url ? `<a class="dp-s" href="${esc(c.url)}" target="_blank" rel="noopener" title="${esc(c.subject)}">${emojify(esc(c.subject))}</a>` : `<span class="dp-s" title="${esc(c.subject)}">${emojify(esc(c.subject))}</span>`}
       <span class="dp-n mono">${c.add ? `<span class="a">+${fmt.format(c.add)}</span>` : ''}${c.del ? ` <span class="d">−${fmt.format(c.del)}</span>` : ''}</span>
     </li>`;
   const body = `<div class="dp">

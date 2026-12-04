@@ -1,6 +1,7 @@
 // Repo weight on a repo's Overview, and Media: a docked side panel with the heavy images and videos and a
 // Shrink button. Branches and stashes live on Tree.
 import { icon } from './icons.js';
+import { emojify } from './fluent.js';
 import { bar } from './bar.js';
 import { esc, ago, bytes, api, copy, toast, dShort, dLong, modal } from './ui.js';
 import { sfxClunk, sfxSettle } from './sfx.js';
@@ -415,13 +416,13 @@ export function branchCard(s, hostName) {
     <div class="h-head"><h2>Branches and stashes</h2><span class="mono muted">${local.length} local${bots ? ` · ${bots} bot branches on ${esc(hostName || 'your remote')} hidden` : ''}</span></div>
     <div class="br-list">${local.map((b) => `<div class="br-row">
         <span class="br-name">${icon('GitBranch', 14)}${esc(b.name)}${b.current ? '<span class="chip">current</span>' : ''}${b.merged && !b.current ? '<span class="chip">merged</span>' : ''}${stale(b) ? '<span class="chip is-bad">stale</span>' : ''}</span>
-        <span class="muted t-ellipsis" title="${esc(b.subject)}">${esc(b.subject)}</span>
+        <span class="muted t-ellipsis" title="${esc(b.subject)}">${emojify(esc(b.subject))}</span>
         <span class="mono muted" title="${dLong.format(new Date(b.date))}">${ago(Date.parse(b.date))}</span>
         <span>${!b.current && (b.merged || stale(b)) ? `<button class="text-btn" data-copycmd="git branch ${b.merged ? '-d' : '-D'} ${esc(b.name)}" title="Copy the command to delete it">${icon('Copy01', 13)}Delete command</button>` : ''}</span>
       </div>`).join('')}</div>
     ${s.stashes.length ? `<h3 class="h-sub">Stashes</h3><div class="br-list">${s.stashes.map((x) => `<div class="br-row">
         <span class="br-name">${icon('Archive02', 14)}${esc(x.ref)}</span>
-        <span class="muted t-ellipsis">${esc(x.msg)}</span>
+        <span class="muted t-ellipsis">${emojify(esc(x.msg))}</span>
         <span class="mono muted">${ago(Date.parse(x.date))}</span>
         <span><button class="text-btn" data-copycmd="git stash show -p ${esc(x.ref)}">${icon('Copy01', 13)}Show command</button></span>
       </div>`).join('')}</div>` : ''}

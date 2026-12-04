@@ -1,5 +1,6 @@
 // Git tree: every branch, merge and tag, drawn as lanes that grow in when you open it.
 import { icon } from './icons.js';
+import { emojify } from './fluent.js';
 import { esc, ago, dLong, api, copy, compact, reducedMotion, modal } from './ui.js';
 import { renameLast } from './commit-view.js';
 
@@ -18,7 +19,7 @@ function stashCard(s) {
     <div class="h-head"><h2>Stashes</h2><span class="mono muted">${s.stashes.length}</span></div>
     <div class="st-list">${s.stashes.map((x) => `<div class="st-row">
         <span class="st-name">${icon('Archive02', 14)}${esc(x.ref)}</span>
-        <span class="muted t-ellipsis">${esc(x.msg)}</span>
+        <span class="muted t-ellipsis">${emojify(esc(x.msg))}</span>
         <span class="mono muted">${ago(Date.parse(x.date))}</span>
         <span><button class="text-btn" data-copycmd="git stash show -p ${esc(x.ref)}">${icon('Copy01', 13)}Show command</button></span>
       </div>`).join('')}</div>
@@ -174,7 +175,7 @@ function draw(animate) {
     const newDay = i === 0 || dayKey(c) !== dayKey(commits[i - 1]);
     const hit = hits.has(i);
     return `<div class="t-row ${newDay && i ? 'day-start' : ''} ${hit ? 'is-hit' : q ? 'is-dim' : ''} ${st.open === c.sha ? 'is-open' : ''} ${c.sha === head ? 'is-headrow' : ''}" data-row="${i}" data-sha="${c.sha}" style="--d:${motion ? Math.min(i * 8, 320) + 40 : 0}ms">
-      <span class="t-subj">${refPills(c.refs, c.sha === head)}<span class="t-text">${hit ? markQ(c.subject, q) : esc(c.subject)}</span></span>
+      <span class="t-subj">${refPills(c.refs, c.sha === head)}<span class="t-text">${emojify(hit ? markQ(c.subject, q) : esc(c.subject))}</span></span>
       ${oneAuthor ? '' : `<span class="t-author">${esc(c.author)}</span>`}
       <span class="t-when mono ${newDay ? 'is-day' : ''}" title="${dLong.format(new Date(c.date))}">${newDay ? dayLabel(c.date) : ''}</span>
       <span class="t-sha mono">${c.sha.slice(0, 7)}</span>
@@ -214,7 +215,7 @@ function detailHtml(c, d) {
   const files = d ? d.files : [];
   const add = files.reduce((s, f) => s + f.add, 0), del = files.reduce((s, f) => s + f.del, 0);
   return `<div class="t-detail">
-    <div class="t-detail-title">${esc(c.subject)}</div>
+    <div class="t-detail-title">${emojify(esc(c.subject))}</div>
     <div class="mono muted">${esc(c.author)} · ${dLong.format(new Date(c.date))}</div>
     <div class="t-detail-refs">${refPills(c.refs)}</div>
     ${body ? `<pre class="t-body">${esc(body)}</pre>` : ''}
