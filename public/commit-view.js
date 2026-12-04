@@ -543,8 +543,8 @@ function draw() {
         <p class="mono">${total} changed file${total > 1 ? 's' : ''} · <span class="a">+${compact(add)}</span> <span class="d">−${compact(del)}</span>${cs.grouping ? ' · sorting…' : ''}</p>
       </div>
       <div class="cm-tools">
-        <button class="text-btn bordered cm-regroup" data-regroup ${cs.busy || cs.grouping ? 'disabled' : ''} title="Sort the changes into commits again">${icon('MagicWand01', 14)}<span>Sort again</span></button>
-        ${cs.groups.length > 1 ? `<button class="btn-primary cm-addall" data-commitall ${commitable.length && !cs.busy && !cs.grouping ? '' : 'disabled'}>${icon('ShoppingCartAdd01', 15)}<span>Add all ${commitable.length} to cart</span></button>` : ''}
+        <button class="text-btn bordered cm-regroup" data-regroup ${cs.grouping ? 'disabled' : ''} title="Sort the changes into commits again">${icon('MagicWand01', 14)}<span>Sort again</span></button>
+        ${cs.groups.length > 1 ? `<button class="btn-primary cm-addall" data-commitall ${commitable.length && !cs.grouping ? '' : 'disabled'}>${icon('ShoppingCartAdd01', 15)}<span>Add all ${commitable.length} to cart</span></button>` : ''}
       </div>
     </div>
     ${cs.error ? `<div class="cm-banner is-error"><span>${esc(cs.error)}</span></div>` : ''}
