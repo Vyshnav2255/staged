@@ -26,9 +26,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          registry-url: https://registry.npmjs.org
+          # No registry-url on purpose: it writes an .npmrc with a placeholder token, and when
+          # trusted publishing isn't set up npm falls back to that fake token and npmjs answers
+          # a confusing 404. Without it, a missing Trusted Publisher fails with a clear auth error.
       - name: Use an npm that supports trusted publishing
-        run: npm install -g npm@latest
+        run: npm install -g npm@latest && npm --version
       - name: Match the version to the release tag
         if: github.event_name == 'release'
         run: npm version "${TAG#v}" --no-git-tag-version --allow-same-version
