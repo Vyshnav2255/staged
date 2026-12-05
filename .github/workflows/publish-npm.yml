@@ -4,7 +4,8 @@
 #
 # Uses npm Trusted Publishing: no token or secret. One-time setup on npmjs.com, after the
 # first version exists: staged-app > Settings > Trusted Publisher > GitHub Actions,
-# user Vyshnav2255, repository staged, workflow publish-npm.yml.
+# user Vyshnav2255, repository staged, workflow publish-npm.yml. Leave "Allow npm publish"
+# unticked: the workflow only stages, and each version goes live after you approve it.
 name: Publish to npm
 
 on:
@@ -38,5 +39,7 @@ jobs:
           TAG: ${{ github.event.release.tag_name }}
       - name: Test
         run: npm install --no-audit --no-fund && npm test
-      - name: Publish
-        run: npm publish --access public
+      # Staged publishing: this uploads the version to npm but holds it back until you
+      # approve it with 2FA (npmjs.com, or `npm stage approve <id>` on your Mac).
+      - name: Stage for publishing
+        run: npm stage publish --access public --provenance
