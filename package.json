@@ -1,6 +1,6 @@
 {
   "name": "staged-app",
-  "version": "1.3.0",
+  "version": "1.3.1",
   "description": "A fun, friendly app for git that takes the place of the terminal: it sorts your changes into commits, names them, and runs your dev servers. Local, no AI needed.",
   "license": "SEE LICENSE IN LICENSE",
   "homepage": "https://github.com/Vyshnav2255/staged#readme",

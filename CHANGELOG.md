@@ -2,6 +2,14 @@
 
 All notable changes to staged.
 
+## v1.3.1 · 8 Dec 2026
+
+### New
+- Added Smart Port allocation and switching
+
+### Other
+- Updated CI workflow
+
 ## v1.3.0 · 4 Dec 2026
 
 staged v1.3.0 is out 🦦 Less terminal than ever: start repos, switch branches and put things on GitHub without leaving the app, and pushes that check themselves first.
