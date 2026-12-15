@@ -18,7 +18,7 @@
     "remove": "node server.mjs --uninstall",
     "plan": "node server.mjs plan",
     "release": "node release.mjs",
-    "test": "node --test test/engine.test.mjs"
+    "test": "node --test test/engine.test.mjs test/package.test.mjs"
   },
   "engines": {
     "node": ">=18"
@@ -41,6 +41,7 @@
     "insights.mjs",
     "run.mjs",
     "shrink.mjs",
+    "safety.mjs",
     "public/",
     "README.md",
     "LICENSE"
