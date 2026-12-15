@@ -237,6 +237,19 @@ function exportsOf(text) {
 function addedText(f) {
   return (f.diff || '').split('\n').filter((l) => l.startsWith('+')).join('\n');
 }
+// Does this change's added text declare x: a function, a const, a module-level NAME = …
+function definesNameIn(f, x) { return (f.diff || '').split('\n').some((l) => l[0] === '+' && (definitionsIn(l.slice(1), false).includes(x) || new RegExp('^\\+' + x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*(?::[^=]+)?=[^=]').test(l))); }
+// The comment lines among a change's added lines: a // line or tail, and everything inside /* … */.
+function commentsIn(added) {
+  const out = []; let open = false;
+  for (const raw of added.split('\n')) {
+    const l = raw.replace(/^\+/, '');
+    if (open) { out.push(l); if (l.includes('*/')) open = false; continue; }
+    if (/\/\*/.test(l)) { out.push(l.slice(l.indexOf('/*'))); if (!l.slice(l.indexOf('/*') + 2).includes('*/')) open = true; continue; }
+    const m = l.match(/(?:^|\s)\/\/\s.*$/); if (m) out.push(m[0]);
+  }
+  return out;
+}
 function introducedHooks(f) {
   // data-* attributes and class names a change introduces: these often wire a file to a new script or style.
   const add = addedText(f);
@@ -531,6 +544,27 @@ function defineUseLinks(files, kinds, coll, isNew, union, hint = () => {}) {
   const servedNames = defs.map(() => new Map());
   for (const [x, ds] of definers) for (const d of ds) for (const u of users.get(x)) if (files[u].path !== files[d].path) { const m = servedNames[d]; (m.get(files[u].path) || m.set(files[u].path, new Set()).get(files[u].path)).add(x); }
   const guestOf = (u, d) => { const m = servedNames[d], mine = m.get(files[u].path)?.size || 0; let top = 0; for (const [p, xs] of m) if (p !== files[u].path) top = Math.max(top, xs.size); return m.size === 2 && mine > 0 && top >= 3 && top >= 3 * mine; };
+  // A one-word class (.cardot) is too short to count as a name anywhere else, but here the facts are
+  // plain: a stylesheet gains three lines or more of rules for a class no line of the code had, and
+  // one or two other files start putting that class on an element. The rules and the markup that
+  // wears them are one change.
+  {
+    const shortClass = new Map();
+    for (let i = 0; i < n; i++) {
+      if (!/\.(s?css|less|sass)$/i.test(files[i].path) || size[i] >= 120) continue;
+      const seen = new Map();
+      for (const l of (files[i].status === 'A' && files[i].content ? files[i].content.slice(0, 60000) : addedText(files[i])).split('\n')) { const sel = l.includes('{') ? l.slice(0, l.indexOf('{')) : ''; for (const x of new Set([...sel.matchAll(/\.([a-z]{3,7})(?![\w-])/g)].map((m) => m[1]))) seen.set(x, (seen.get(x) || 0) + 1); }
+      for (const [x, c] of seen) if (c >= (x.length >= 5 ? 3 : 6) && !specificName(x) && !STOPWORDS.has(x) && !COMMON_NAMES.has(x) && !BUILTIN.test(x) && !kept.has(x) && !minus.some((m) => m.has(x))) (shortClass.get(x) || shortClass.set(x, []).get(x)).push(i);
+    }
+    for (const [x, ds] of shortClass) {
+      if (ds.length > 2) continue;
+      const worn = new RegExp('class(?:Name)?\\s*[=:]\\s*["\'`{][^"\'\n]*(?<![\\w-])' + x + '(?![\\w-])|classList\\.\\w+\\([^)\n]*["\'`]' + x + '["\'`]|["\'`][^"\'`\n]*\\.' + x + '(?![\\w-])[^"\'`\n]*["\'`]');
+      const us = []; for (let u = 0; u < n; u++) if (!ds.includes(u) && !isAsset(kinds[u]) && !/\.(s?css|less|sass)$/i.test(files[u].path) && plus[u].has(x) && worn.test(files[u].status === 'A' && files[u].content ? files[u].content.slice(0, 60000) : addedText(files[u]))) us.push(u);
+      if (!us.length || new Set(us.map((u) => files[u].path)).size > 2) continue;
+      for (const d of ds.slice(1)) union(ds[0], d, `both add ${x}`);
+      for (const u of us) union(u, ds[0], `uses ${x}`);
+    }
+  }
   const isCss = (i) => /\.(s?css|less|sass)$/i.test(files[i].path);
   const PSEUDO = /^((first|last|only|nth)(-last)?-(child|of-type)|focus-(visible|within)|placeholder-shown)$/;
   const bothAdd = [], own = new Array(n).fill(false);
@@ -602,13 +636,24 @@ function defineUseLinks(files, kinds, coll, isNew, union, hint = () => {}) {
       for (const x of minus[r]) {
         if (plus[r].has(x) || !specificName(x) || !codeLike(x) || (isCss(r) && !styleGone[r].has(x))) continue;
         const adders = [];
-        for (let a = 0; a < n; a++) if (a !== r && files[a].path !== files[r].path && plus[a].has(x) && !minus[a].has(x) && (!isCss(a) || styleNames[a].has(x))) adders.push(a);
+        for (let a = 0; a < n; a++) if (a !== r && files[a].path !== files[r].path && plus[a].has(x) && !minus[a].has(x) && (!isCss(a) || styleNames[a].has(x)) && !(size[a] >= 40 && keptByPath.get(files[a].path)?.has(x))) adders.push(a);
         if (!adders.length || new Set(adders.map((a) => files[a].path)).size > 1) continue;
         for (const a of adders) { const k = r + ':' + a; if (!movedTo.has(k)) movedTo.set(k, { r, a, xs: [] }); movedTo.get(k).xs.push(x); }
       }
     }
     for (const { r, a, xs } of movedTo.values()) if (xs.length >= 2) union(r, a, `moves ${xs.sort((p, q) => q.length - p.length)[0]}`);
   }
+  // A chunk that is nearly all removal (a reader's setup taken out, thirteen lines) and declares one
+  // new name on its way is the removal's chunk. The chunks that use that name are a feature of
+  // their own: they go with each other, not into the removal.
+  const strayDef = (d) => !!files[d].unitOf && addedLines[d] <= 2 && files[d].del >= 6 && files[d].del >= 3 * Math.max(1, files[d].add);
+  for (const [x, ds] of definers) {
+    if (ds.length !== 1 || !strayDef(ds[0])) continue;
+    const us = users.get(x).filter((u) => files[u].path === files[ds[0]].path);
+    if (us.length >= 2 && us.length <= 4 && us.length === users.get(x).length) for (const u of us.slice(1)) union(us[0], u, `both touch ${x}`);
+  }
+  // The chunk whose added import line takes the name in (the top of the file, whatever else it changes).
+  const importLineHas = (v, y) => /^[A-Za-z_$][\w$]*$/.test(y) && new RegExp('^\\+.*\\b(?:import|require)\\b.*(?<![\\w$])' + y.replace(/[$]/g, '\\$') + '(?![\\w$])', 'm').test(files[v].diff || '');
   for (let u = 0; u < n; u++) {
     const score = new Map(), named = new Map(), narrow = new Map(), count = new Map();
     for (const [x, ds] of definers) {
@@ -624,6 +669,7 @@ function defineUseLinks(files, kinds, coll, isNew, union, hint = () => {}) {
       for (const d of ds) {
         // Only other files are kept off a hub: callers inside the hub's own file are its feature (closedRepos).
         if (hubDef[d] && files[u].path !== files[d].path) { hint(u, d, x); continue; }
+        if (strayDef(d)) { hint(u, d, x); continue; }
         if ((totalUsers[u] > 0 || own[u]) && guestOf(u, d)) { hint(u, d, x); continue; }
         score.set(d, (score.get(d) || 0) + 1 / us.length);
         count.set(d, (count.get(d) || 0) + 1);
@@ -645,7 +691,7 @@ function defineUseLinks(files, kinds, coll, isNew, union, hint = () => {}) {
     // foldRepaint, called only by the view's draw, goes with draw even when draw found a better match.
     // Not for a line or two that starts two features (initMotion(); initRepoHover();): that's wiring.
     // A name the best match defines too is already accounted for there.
-    if (addedLines[u] > 2) for (const [d, x] of narrow) if (d !== best && !hubDef[d] && !definers.get(x).includes(best) && files[d].path !== files[u].path && [...definers].every(([y, ds]) => !ds.includes(d) || users.get(y).every((v) => v === u || (importOnly[v] && files[v].path === files[u].path)))) union(u, d, `uses ${x}`);
+    if (addedLines[u] > 2) for (const [d, x] of narrow) if (d !== best && !hubDef[d] && !definers.get(x).includes(best) && files[d].path !== files[u].path && [...definers].every(([y, ds]) => !ds.includes(d) || users.get(y).every((v) => v === u || (files[v].path === files[u].path && (importOnly[v] || importLineHas(v, y)))))) union(u, d, `uses ${x}`);
   }
   // A chunk that edits a function (named in its hunk header) and a chunk elsewhere that starts calling it.
   // A function reworked in three or more places (a whole panel drawn inside one long function) is
@@ -1169,7 +1215,7 @@ function suggestGroups(input, learn = {}) {
     : reason === 'imports new file' ? 0.97
       : reason.startsWith('uses ') ? 0.94
         : reason.startsWith('drops ') || reason === 'manifest and lock' ? 0.90
-        : reason.startsWith('changes ') || reason.startsWith('defines ') || reason.startsWith('moves ') || reason === 'same edit' ? 0.88
+        : reason.startsWith('changes ') || reason.startsWith('defines ') || reason.startsWith('moves ') || reason === 'same edit' || reason === 'same kind of edit' ? 0.88
           : reason.startsWith('both add ') || reason.startsWith('replaced by ') || reason.startsWith('both drop ') ? 0.86
         : reason === 'includes new file' ? 0.90
           : reason === 'same file' ? 0.90
@@ -1189,6 +1235,9 @@ function suggestGroups(input, learn = {}) {
     const ra = find(a), rb = find(b);
     // Already joined, maybe only by a weak link that the bridge split will cut: keep a stronger fact
     // on record so it still holds the pair (about.md including skills.html after "one topic" joined them).
+    // A chunk that is nearly all removal and declares one new name on its way (see strayDef in
+    // defineUseLinks) is not that name's feature: its users are not pulled into the removal.
+    if (reason.startsWith('uses ')) for (const d of [a, b]) if (files[d].unitOf && files[d].add <= 2 && files[d].del >= 6 && files[d].del >= 3 * Math.max(1, files[d].add) && definesNameIn(files[d], reason.slice(5))) return;
     if (ra === rb) { if (a !== b && confidence >= MIN_GROUP_LINK_EVIDENCE) heldEvidence.push({ a, b, confidence, reason }); return; }
     // never join groups that contain a pair you split apart before
     if (apart.size) for (const x of members(ra)) for (const y of members(rb)) if (apart.has(keyOf(x, y))) return;
@@ -1214,7 +1263,8 @@ function suggestGroups(input, learn = {}) {
     if (i !== j && whole(i) && whole(j) && lock && lock.test(path.basename(files[j].path)) && path.dirname(files[i].path) === path.dirname(files[j].path)) union(i, j, 'manifest and lock');
   }
   // A dependency the manifest gains and the one new file that loads it ('sharp' in package.json, a
-  // new shrink.mjs that resolves 'sharp') are one feature; so is a new file the manifest lists by name.
+  // new shrink.mjs that resolves 'sharp') are one feature; so is a new file the manifest lists by name,
+  // or runs by its path in a script ("test": "node --test test/engine.test.mjs test/package.test.mjs").
   for (let i = 0; i < n; i++) {
     if (!LOCKS[path.basename(files[i].path)] || !whole(i) || files[i].status !== 'M') continue;
     const added = (files[i].hunks ? files[i].hunks.flatMap((h) => h.all || h.lines) : (files[i].diff || '').split('\n')).filter((l) => l[0] === '+' && !l.startsWith('+++')).map((l) => l.slice(1));
@@ -1224,7 +1274,7 @@ function suggestGroups(input, learn = {}) {
     const textOf = (j) => (files[j].content && files[j].content.length > (files[j].diff || '').length ? files[j].content : files[j].diff || '');
     const takers = new Set();
     for (const d of deps) { const by = fresh.filter((j) => textOf(j).includes(`'${d}'`) || textOf(j).includes(`"${d}"`)); if (by.length === 1) takers.add(by[0]); }
-    for (const j of fresh) { const base = path.basename(files[j].path); if (base.length >= 6 && added.some((l) => l.includes(`"${base}"`) || l.includes(`'${base}'`))) takers.add(j); }
+    for (const j of fresh) { const base = path.basename(files[j].path); if (base.length >= 6 && added.some((l) => l.includes(`"${base}"`) || l.includes(`'${base}'`) || (files[j].path.includes('/') && /[:=]\s*["'][^"']*\s$/.test(l.slice(0, Math.max(0, l.indexOf(files[j].path)))) && l.includes(files[j].path) && /^["'\s]/.test(l.slice(l.indexOf(files[j].path) + files[j].path.length))))) takers.add(j); }
     if (takers.size === 1) union(i, [...takers][0], 'imports new file');
   }
   // Content collections: _books/* with Images/Books/*
@@ -1291,7 +1341,9 @@ function suggestGroups(input, learn = {}) {
       if (j <= i || coll[i] !== coll[j]) continue;
       if ((job.get(i) || '') !== (job.get(j) || '')) continue;
       // Two or more new notes stay apart, each with what it claimed; everything else is one change.
-      const several = newNotes(coll[i]).length >= 2;
+      // So does one new note beside a pass over the notes already there (the same tidy-up in eight
+      // of them or more): the pass would have been made with or without it.
+      const several = newNotes(coll[i]).length >= 2 || (newNotes(coll[i]).length === 1 && inColl.filter((k) => coll[k] === coll[i] && written(k) && files[k].status === 'M').length >= 8);
       const own = (k) => (written(k) && fresh(k) ? k : claimed.has(k) ? claimed.get(k) : -1);
       if (several && (own(i) >= 0 || own(j) >= 0)) continue;
       union(i, j, 'same collection');
@@ -1469,6 +1521,7 @@ function suggestGroups(input, learn = {}) {
   const isNew = files.map((f) => f.status === 'A');
   const prose = (p) => /\.(md|mdx|txt|json|ya?ml|toml)$/i.test(p) || /(^|\/)(readme|changelog|licen[cs]e)/i.test(p);
   const byPath = new Map(files.map((f, i) => [f.path, i]));
+  const namedInComment = new Map();
   const links = [];
   for (let i = 0; i < n; i++) {
     if (isNew[i] && coll[i]) continue;
@@ -1502,6 +1555,9 @@ function suggestGroups(input, learn = {}) {
       // A chunk that calls what a new file exports (glanceRail()), or styles a class only a new file uses.
       if (!hit && code) hit = exportsOf(body).find((x) => specificName(x) && new RegExp(`\\b${esc(x)}\\b`).test(add));
       if (!hit && /\.s?css$/i.test(files[i].path)) hit = [...add.matchAll(/\.([a-z][\w]*-[\w-]{2,})/g)].map((m) => m[1]).find((c) => c.length >= 6 && !/^(is|has|no|js|u|with)-/.test(c) && body.includes(c));
+      // A comment that points at a new file by its full name ("the text is traced once (pen-trace.js)")
+      // says in so many words that this code leans on it.
+      if (!hit && code && s.length >= 4 && /\.(m?js|cjs|jsx?|tsx?)$/i.test(base) && commentsIn(add).some((l) => !/\b(import|require)\b|src=|href=/.test(l) && new RegExp(`(^|[^\\w./-])${esc(base)}([^\\w-]|$)`).test(l))) { (namedInComment.get(j) || namedInComment.set(j, []).get(j)).push(i); }
       if (hit) links.push([i, j, `uses ${hit}`]);
     }
   }
@@ -1554,6 +1610,10 @@ function suggestGroups(input, learn = {}) {
     // Only when one file let go of it; a name dropped in many places is a sweep of its own.
     if (who.length) pointedAt.add(files[j].path);
     if (who.length && new Set(who.map((i) => files[i].path)).size === 1) for (const i of who) union(i, j, `drops ${stems[j]}`);
+    // Mentioned in more than one place, the line that actually pulled the file in ({% include
+    // js/date-durations.js %}, an import, a <script src>) still goes with it: with the file gone
+    // that line cannot stay.
+    else if (who.length) { const pulls = who.filter((i) => !/\.(json|ya?ml|toml|csv|md|mdx|txt|lock|snap)$/i.test(files[i].path) && gone(i).some((l) => l[0] === '-' && !l.startsWith('---') && re.test(l) && /\{%-?\s*(include|render)\b|\b(import|require)\b|\bsrc\s*=|\bhref\s*=|@(use|import|forward)\b/.test(l))); if (pulls.length && new Set(pulls.map((i) => files[i].path)).size === 1) for (const i of pulls) union(i, j, `drops ${stems[j]}`); }
   }
   const usedBy = new Array(n).fill(0), uses = new Array(n).fill(0);
   // Users are counted by file, so two chunks of app.js using glance.js count once.
@@ -1564,6 +1624,19 @@ function suggestGroups(input, learn = {}) {
   // A chunk is small enough to follow what it wires in, even when a few files share it (the import, the
   // call and the style for one new part).
   const busyImporter = (i) => files[i].add + files[i].del > 10;
+  // A new script that only a removal brings in (the one <script> line added where a reader's
+  // markup and tags were taken out) and that one other file's comment points at by name belongs
+  // with that file's chunk, not with the removal.
+  const homeByComment = new Map();
+  {
+    const mostlyGone = (i) => !!files[i].unitOf && files[i].del >= 6 && files[i].del >= 3 * Math.max(1, files[i].add);
+    for (const [j, is] of namedInComment) {
+      const importers = links.filter(([, b, r]) => b === j && r === 'imports new file').map(([a]) => a);
+      if (!importers.length || !importers.every(mostlyGone) || new Set(is.map((i) => files[i].path)).size !== 1) continue;
+      homeByComment.set(j, is[0]);
+      union(is[0], j, `uses ${stems[j]}`);
+    }
+  }
   for (const [i, j, reason] of links) {
     // A hub should not drag every shared module into one commit, but a uniquely used helper
     // still belongs with the importing change even when that hunk also wires in other features.
@@ -1574,6 +1647,9 @@ function suggestGroups(input, learn = {}) {
     // the update sheet and two panels). It goes with the short edits that switch to it; a long
     // chunk that imports it on the way to building something of its own keeps to its own feature.
     if (reason === 'imports new file' && usedBy[j] >= 3 && busyImporter(i) && links.some(([a, b, r]) => b === j && r === reason && !busyImporter(a))) continue;
+    // A chunk that is nearly all removal (a reader's markup and script tags taken out) and adds one
+    // script tag on its way is not the new file's home when other code says by name that it uses it.
+    if (reason === 'imports new file' && homeByComment.has(j)) continue;
     if (usedBy[j] === 1 || registers || (!hub[i] && ((isNew[i] && usedBy[j] <= 2) || (files[i].unitOf && usedBy[j] <= 3)))) union(i, j, reason);
   }
   // Uses of a hub chunk's names don't join anything, but they still say what a group is about.
@@ -1820,6 +1896,9 @@ function suggestGroups(input, learn = {}) {
   }
   joinHubs();
   const editSigs = new Map();
+  // Chunks of a sweep: one small edit repeated across the code. A sweep passes through files that
+  // other work is going on in; it is never the "rest of the file" that a stray chunk falls back to.
+  const passing = new Set(), argSweeps = [];
   let mainEditOf = () => '';
   // The same edit made in many places (every 1px divider turned into a hairline, 600 weights to 500)
   // is one change, even with no new name to tie it together. Each chunk still on its own is read as
@@ -1859,6 +1938,7 @@ function suggestGroups(input, learn = {}) {
       if (sig) { if (!bySig.has(sig)) bySig.set(sig, []); bySig.get(sig).push(i); }
     }
     for (const [sig, is] of bySig) if (is.length >= 2) for (const j of is.slice(1)) union(is[0], j, 'same edit');
+    for (const is of bySig.values()) if (is.length >= 3 && is.every((i) => files[i].unitOf) && new Set(is.map((i) => files[i].path)).size >= 3) for (const i of is) passing.add(i);
     // One property taken out everywhere (backdrop-filter gone from seven rules, whatever each was set
     // to, with or without its -webkit- twin): chunks of a stylesheet that only delete declarations of
     // the same property, three or more of them, are one sweep.
@@ -1905,6 +1985,67 @@ function suggestGroups(input, learn = {}) {
   }
 
   const sweep = new Set(), recoloured = new Set();
+  // The same thing done to a call in many places, whatever each call says: toast(msg) becoming
+  // toast(msg, { type: 'error' }) in a dozen spots across the scripts, here with one message and
+  // there with another. With every string read as just "a string", what each line pair takes out
+  // and puts in is the same handful of tokens. Chunks that do nothing else (every pair of theirs
+  // makes that one edit), four or more of them over two files or more, are one sweep. It passes
+  // through every feature's files, so being in a file with a feature is no reason to join it.
+  {
+    const STR = /`(?:[^`\\]|\\.)*`|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'/g;
+    const toks = (t) => t.replace(STR, ' \u00a7 ').match(/[A-Za-z_$][\w$]*|\u00a7|[^\s\w]/g) || [];
+    const shape = (f) => {
+      if (f.binary || !/\.(?:[cm]?[jt]sx?|vue|svelte|py|rb|go|rs|php|java|kt|swift)$/i.test(f.path)) return '';
+      const minus = [], plus = [];
+      for (const l of (f.diff || '').split('\n')) { if (l[0] === '-' && !l.startsWith('---')) minus.push(l.slice(1)); else if (l[0] === '+' && !l.startsWith('+++')) plus.push(l.slice(1)); }
+      if (!minus.length || minus.length !== plus.length || minus.length > 4) return '';
+      let sig = '';
+      for (let k = 0; k < minus.length; k++) {
+        const ca = new Map(), cb = new Map();
+        for (const t of toks(minus[k])) ca.set(t, (ca.get(t) || 0) + 1);
+        for (const t of toks(plus[k])) cb.set(t, (cb.get(t) || 0) + 1);
+        const out = [...ca].filter(([t, c]) => c > (cb.get(t) || 0)).map(([t]) => '-' + t).sort();
+        const inn = [...cb].filter(([t, c]) => c > (ca.get(t) || 0)).map(([t]) => '+' + t).sort();
+        const one = out.join(' ') + ' | ' + inn.join(' ');
+        if (one === ' | ') continue; // only the wording inside a string changed
+        if (out.length + inn.length > 10 || (sig && sig !== one)) return '';
+        sig = one;
+      }
+      // It has to bring a word of its own (the new option's name) and take nothing away. A call that
+      // was not there before (every bare `err` wrapped in fmt.Errorf) is a different kind of sweep,
+      // read further down.
+      return /\+[A-Za-z_$][\w$]{2,}/.test(sig) && sig.startsWith(' | ') && !sig.includes('+(') ? sig : '';
+    };
+    const byShape = new Map(), shapeOf = files.map((f) => (f.unitOf ? shape(f) : ''));
+    // (Chunks the rule above already paired, two calls changed letter for letter alike, still count.)
+    for (let i = 0; i < n; i++) {
+      const sg = shapeOf[i];
+      if (sg && members(find(i)).every((k) => shapeOf[k] === sg)) (byShape.get(sg) || byShape.set(sg, []).get(sg)).push(i);
+    }
+    for (const [sg, is] of byShape) {
+      if (is.length < 4 || new Set(is.map((i) => files[i].path)).size < 2) continue;
+      for (const i of is.slice(1)) union(is[0], i, 'same edit');
+      for (const i of is) { sweep.add(i); passing.add(i); }
+      // What it is called by: the call most of the edited lines make, and the word they all gain.
+      const calls = new Map(); let lines = 0;
+      for (const i of is) for (const l of (files[i].diff || '').split('\n')) { if (l[0] !== '+' || l.startsWith('+++')) continue; lines++; for (const c of new Set([...l.replace(STR, ' ').matchAll(/(?<![\w$.])([A-Za-z_$][\w$]{2,})\(/g)].map((m) => m[1]))) calls.set(c, (calls.get(c) || 0) + 1); }
+      const callee = [...calls].filter(([c]) => !/^(if|for|while|switch|catch|return|function|typeof|await|new)$/.test(c)).sort((a, b) => b[1] - a[1])[0];
+      const word = sg.match(/\+([A-Za-z_$][\w$]{2,})/)?.[1];
+      argSweeps.push({ is, callee: callee && callee[1] >= lines * 0.8 ? callee[0] : '', word });
+      // The element those calls fill, edited in the same sitting (<div id="toast"> gaining a role while
+      // every toast() gains a type), is the other end of the same change: a line or two of markup
+      // whose changed lines all carry the call's name as their id.
+      const name = argSweeps.at(-1).callee;
+      if (name.length >= 4) {
+        const idIs = new RegExp(`\\bid\\s*=\\s*["']${name.replace(/\$/g, '\\$')}["']`);
+        for (let j = 0; j < n; j++) {
+          if (!files[j].unitOf || !/\.(html?|vue|svelte|liquid|erb|njk|hbs|ejs)$/i.test(files[j].path) || files[j].add + files[j].del > 4 || members(find(j)).length !== 1) continue;
+          const ls = (files[j].diff || '').split('\n').filter((l) => /^[-+]/.test(l) && !/^(\+\+\+|---)/.test(l));
+          if (ls.length && ls.every((l) => idIs.test(l))) { union(is[0], j, `changes ${name}`); sweep.add(j); passing.add(j); argSweeps.at(-1).is.push(j); }
+        }
+      }
+    }
+  }
   // A new palette: chunks that change nothing but colour values (#151514 -> #1c1917, the tint inside
   // an rgb()) are one recolouring, wherever they sit: the tokens at the top of the stylesheet, a
   // hard-coded border further down, the same hexes in the script that draws an image.
@@ -1929,6 +2070,71 @@ function suggestGroups(input, learn = {}) {
     // A sweep that wide passes through every feature's rules. The names it shares with them (the
     // selector it recoloured, a token it kept) say where it went, not what else belongs in it.
     if (is.length >= 8) for (const i of is) sweep.add(i);
+  }
+  // A motion pass: stylesheet chunks that change nothing but how things move (a transition retimed
+  // or taken out, an animation dropped, a keyframe redrawn, a delay removed from each of six rules)
+  // are one round of work on the motion, wherever in the sheet they sit. What a chunk changes is read
+  // declaration by declaration, so a one-line rule that only loses its animation-delay counts, and a
+  // rule that also loses its shadow does not. Six such chunks make a pass; in a wide pass (eight or
+  // more) the chunks that only touch a transform or a filter, or only fence a hover effect behind
+  // @media (hover), are part of it too.
+  const motionPass = new Set();
+  {
+    const CORE = /^(?:transition|animation)(?:-[a-z-]+)?$|^will-change$/, SOFT = /^(?:transform(?:-origin)?|translate|scale|rotate|filter|backdrop-filter)$/;
+    const kindOf = (i) => {
+      const f = files[i];
+      if (f.status !== 'M' || f.binary || !/\.(s?css|less|sass)$/i.test(f.path) || (!f.unitOf && f.hunks?.length > 1) || sweep.has(i) || recoloured.has(i)) return null;
+      const gone = [], came = [];
+      // `last` is the property a line with no "prop:" of its own continues (the second line of a
+      // long transition list), kept apart for the old and the new side of the chunk.
+      let frames = null, depth = 0, core = false, soft = false, inComment = false;
+      const last = { '-': '', '+': '' };
+      for (const raw of (f.diff || '').split('\n')) {
+        if (/^(@@|\+\+\+|---)/.test(raw)) continue;
+        const sign = raw[0] === '+' || raw[0] === '-' ? raw[0] : ' ';
+        let l = raw.slice(1);
+        if (inComment) { const end = l.indexOf('*/'); if (end < 0) continue; l = l.slice(end + 2); inComment = false; }
+        l = l.replace(/\/\*.*?\*\//g, ' ');
+        if (l.includes('/*')) { l = l.slice(0, l.indexOf('/*')); inComment = true; }
+        l = l.trim();
+        if (!l) continue;
+        const opens = (l.match(/\{/g) || []).length, closes = (l.match(/\}/g) || []).length;
+        const inFrames = frames !== null || /@keyframes\b/.test(l);
+        if (/@keyframes\b/.test(l) && opens > closes) frames = depth;
+        depth += opens - closes;
+        if (frames !== null && depth <= frames) frames = null;
+        const sides = sign === ' ' ? ['-', '+'] : [sign];
+        if (inFrames) { if (sign !== ' ') core = true; continue; }
+        if (/^@media\b[^{]*\((?:hover|pointer|prefers-reduced-motion)\b/.test(l)) { if (sign !== ' ') soft = true; continue; }
+        if (/^@/.test(l) && sign !== ' ') return null;
+        const selector = /\{$/.test(l) || /^\}$/.test(l) || (/,$/.test(l) && !last[sides[0]] && !/^(--[\w-]+|[a-z-]+)\s*:\s/i.test(l));
+        if (/[{}]/.test(l)) for (const sd of sides) last[sd] = '';
+        if (selector) continue;
+        const body = l.includes('{') ? l.slice(l.indexOf('{') + 1).replace(/\}.*$/, '') : l.replace(/\}.*$/, '');
+        for (const part of body.split(';')) {
+          const d = part.trim(); if (!d) continue;
+          const m = d.match(/^(--[\w-]+|[a-z-]+)\s*:\s*(.*)$/i);
+          if (m) for (const sd of sides) last[sd] = m[1].toLowerCase();
+          else if (!last[sides[0]]) { if (sign === ' ') continue; return null; }
+          if (sign !== ' ') (sign === '-' ? gone : came).push(last[sign] + ':' + (m ? m[2] : d).replace(/\s+/g, ' '));
+        }
+        if (/;\s*\}?\s*$/.test(l)) for (const sd of sides) last[sd] = '';
+      }
+      const left = [...came], out = [];
+      for (const d of gone) { const k = left.indexOf(d); if (k >= 0) left.splice(k, 1); else out.push(d); }
+      for (const d of [...out, ...left]) { const prop = d.slice(0, d.indexOf(':')); if (CORE.test(prop)) core = true; else if (SOFT.test(prop)) soft = true; else return null; }
+      return core ? 'core' : soft ? 'soft' : null;
+    };
+    const kind = files.map((_, i) => kindOf(i));
+    // Only chunks nothing else has claimed: one already tied to a script or to markup is that feature's.
+    const freeOf = (i) => members(find(i)).every((k) => kind[k]);
+    const cores = kind.map((k, i) => (k === 'core' && freeOf(i) ? i : -1)).filter((i) => i >= 0);
+    if (cores.length >= 6) {
+      const is = cores.length >= 8 ? kind.map((k, i) => (k && freeOf(i) ? i : -1)).filter((i) => i >= 0) : cores;
+      for (const i of is.slice(1)) union(is[0], i, 'same kind of edit');
+      for (const i of is) motionPass.add(i);
+      if (is.length >= 8) for (const i of is) sweep.add(i);
+    }
   }
   // A toolchain move: the manifest swaps the tool that builds one of the pile's languages (the Gemfile
   // gains sass-embedded, package.json a new typescript), and the code is brought in line with it in
@@ -2077,8 +2283,11 @@ function suggestGroups(input, learn = {}) {
       const softConfidence = Math.max(0.62, Math.min(0.94, 0.62 + Math.max(0, ratio - 1) * 0.16));
       // Two files that usually change together say little about which chunk of one goes with which
       // chunk of the other, once both are cut into many: there the likeness has to carry the tie.
+      // (Nor once either file is in twenty pieces or more: a script that every feature passes through
+      // went out with everything, and that says nothing about any one of its chunks.)
       const many = (i) => files[i].unitOf && files[i].units >= 4;
-      const thinHistory = !live[a].some((i) => live[b].some((j) => files[i].path !== files[j].path && (learn.cochange?.get(keyOf(i, j)) || 0) >= 0.5 && !(many(i) && many(j))));
+      const veryMany = (i) => files[i].unitOf && files[i].units >= 20;
+      const thinHistory = !live[a].some((i) => live[b].some((j) => files[i].path !== files[j].path && (learn.cochange?.get(keyOf(i, j)) || 0) >= 0.5 && !(many(i) && many(j)) && !veryMany(i) && !veryMany(j)));
       const evidence = thinHistory && historyReason && reason === historyReason ? softConfidence : reason === 'usually change together' ? Math.max(softConfidence, 0.68 + historyScore * 0.28)
         : reason === 'recurring co-change pattern' ? Math.max(softConfidence, 0.60 + historyScore * 0.24)
           : reason.startsWith('both touch ') ? Math.max(softConfidence, shared ? 0.82 : 0.62)
@@ -2121,6 +2330,115 @@ function suggestGroups(input, learn = {}) {
       if (best && best[1].length) union(best[0], u, `both touch ${sig[u].shown.get(best[1][0]) || best[1][0].slice(2)}`, 0.86);
     }
   }
+  // A script that starts talking to another changed script by name: home-view.js gains
+  // querySelector('[data-now-scene]') and cv.nowScene while now-scene.js changes too. The name has to be
+  // a telling one (two words or more), new to the lines that mention it, and mentioned by that one file only.
+  {
+    const SRC = /\.(?:[cm]?[jt]sx?|vue|svelte)$/i;
+    const byStem = new Map();
+    for (let j = 0; j < n; j++) {
+      if (!SRC.test(files[j].path) || files[j].status !== 'M' || isTestPath(files[j].path)) continue;
+      const stem = path.basename(files[j].path).replace(/\.[^.]+$/, '');
+      if (!/^[a-z][a-z0-9]+(-[a-z0-9]+)+$/.test(stem) || stem.length < 8) continue;
+      (byStem.get(stem) || byStem.set(stem, []).get(stem)).push(j);
+    }
+    for (const [stem, js] of byStem) {
+      if (new Set(js.map((j) => files[j].path)).size !== 1) continue;
+      const camel = stem.replace(/-([a-z0-9])/g, (_, c) => c.toUpperCase());
+      const re = new RegExp('(^|[^\\w-])(' + stem + '|' + camel + ')([^\\w-]|$)');
+      const users = [];
+      for (let u = 0; u < n; u++) {
+        if (files[u].path === files[js[0]].path || !SRC.test(files[u].path) || files[u].status !== 'M' || isTestPath(files[u].path)) continue;
+        const ls = (files[u].diff || '').split('\n');
+        if (ls.some((l) => l[0] === '+' && !l.startsWith('+++') && re.test(l) && !/^\+\s*(import\b|\/\/|\*)/.test(l)) && !ls.some((l) => (l[0] === '-' || l[0] === ' ') && re.test(l))) users.push(u);
+      }
+      if (!users.length || new Set(users.map((u) => files[u].path)).size !== 1) continue;
+      const home = js.find((j) => files[j].home) ?? js[0];
+      for (const u of users) union(u, home, `both touch ${stem}`, 0.86);
+    }
+  }
+  // A function that gains a parameter in one chunk and reads it in another: day_trips(date, fetch)
+  // becomes day_trips(date, fetch, deadline) where it is declared, and further down, in a chunk git
+  // heads with that same function, new lines test `deadline`. The body's chunk is the signature's change. (Python, Go and Rust, where
+  // the head git prints is the enclosing def.)
+  {
+    const DEF = /^\s*(?:export\s+)?(?:async\s+)?(?:def|function\*?|func|fn)\s+([A-Za-z_$][\w$]*)\s*\(([^)]*)\)/;
+    const paramsOf = (list) => new Set(list.split(',').map((x) => x.trim().replace(/^[*&.]+/, '').split(/[\s:=]/)[0]).filter((x) => /^[A-Za-z_$][\w$]*$/.test(x)));
+    for (let d = 0; d < n; d++) {
+      if (!files[d].unitOf || files[d].binary || !/\.(py|go|rs)$/i.test(files[d].path)) continue;
+      const ls = (files[d].diff || '').split('\n');
+      const was = new Map();
+      for (const l of ls) if (l[0] === '-') { const m = l.slice(1).match(DEF); if (m) was.set(m[1], paramsOf(m[2])); }
+      for (const l of ls) {
+        if (l[0] !== '+') continue;
+        const m = l.slice(1).match(DEF);
+        if (!m || !was.has(m[1])) continue;
+        const fresh = [...paramsOf(m[2])].filter((x) => !was.get(m[1]).has(x) && x.length >= 4);
+        if (!fresh.length) continue;
+        const inFn = new RegExp('(?:def|function\\*?|func|fn)\\s+' + m[1].replace(/[$]/g, '\\$&') + '\\s*\\(');
+        for (let u = 0; u < n; u++) {
+          if (u === d || files[u].unitOf !== files[d].unitOf) continue;
+          const us = (files[u].diff || '').split('\n');
+          if (!inFn.test(us[0] || '')) continue;
+          if (us.some((x) => x[0] === '+' && fresh.some((t) => new RegExp('(^|[^\\w$.])' + t.replace(/[$]/g, '\\$&') + '([^\\w$]|$)').test(x.slice(1))))) union(d, u, `changes ${m[1]}`);
+        }
+      }
+    }
+  }
+  // The same words swapped for the same words: a chunk that found no feature of its own, whose one
+  // changed line trades "Repo weight" for "Page assets" (an aria-label in the markup), goes with the
+  // chunks of other files that make that very trade (the card's heading, the comments about it).
+  {
+    const swapOf = (i) => {
+      const f = files[i];
+      if (!f.unitOf || f.binary || f.add !== f.del || f.add > 2) return '';
+      const ls = (f.diff || '').split('\n'), minus = ls.filter((l) => l[0] === '-' && !l.startsWith('---')), plus = ls.filter((l) => l[0] === '+' && !l.startsWith('+++'));
+      const keys = new Set();
+      for (let k = 0; k < minus.length; k++) {
+        const a = minus[k].slice(1), b = (plus[k] || '').slice(1);
+        let x = 0; while (x < a.length && x < b.length && a[x] === b[x]) x++;
+        let y = 0; while (y < a.length - x && y < b.length - x && a[a.length - 1 - y] === b[b.length - 1 - y]) y++;
+        while (x > 0 && /[\w’'-]/.test(a[x - 1])) x--;
+        while (y > 0 && /[\w’'-]/.test(a[a.length - y])) y--;
+        const was = a.slice(x, a.length - y).trim(), now = b.slice(x, b.length - y).trim();
+        if (!/^[A-Za-z][\w’' -]{4,40}$/.test(was) || !/^[A-Za-z][\w’' -]{4,40}$/.test(now) || !/\s/.test(was + now)) return '';
+        keys.add(was + '\u2192' + now);
+      }
+      return keys.size === 1 ? [...keys][0] : '';
+    };
+    const swaps = new Map();
+    for (let i = 0; i < n; i++) { const k = swapOf(i); if (k) (swaps.get(k) || swaps.set(k, []).get(k)).push(i); }
+    for (const is of swaps.values()) {
+      if (new Set(is.map((i) => files[i].path)).size < 2) continue;
+      for (const u of is) {
+        if (members(find(u)).length !== 1) continue;
+        const to = is.find((j) => files[j].path !== files[u].path && members(find(j)).length > 1) ?? is.find((j) => files[j].path !== files[u].path);
+        if (to != null) union(u, to, 'same edit');
+      }
+    }
+  }
+  // A function taken out in one chunk and its last call taken out in another chunk of the same file
+  // (renderFeature deleted, and the line that called it rewritten without it), with the name gone
+  // from the code for good: the call's chunk is part of that removal.
+  {
+    const lineSets = files.map((f) => (f.unitOf && !f.binary ? (f.diff || '').split('\n').filter((l) => !/^(\+\+\+|---|@@)/.test(l)) : null));
+    const stays = new Set();
+    for (const f of files) if (!f.binary) for (const l of (f.status === 'A' && f.content ? f.content.slice(0, 60000) : f.diff || '').split('\n')) if (l[0] !== '-' && !l.startsWith('@@')) for (const m of l.matchAll(/[A-Za-z_$][\w$]*/g)) stays.add(m[0]);
+    for (let d = 0; d < n; d++) {
+      if (!lineSets[d] || files[d].add || files[d].del < 3 || /\.(s?css|less|sass|styl|md|json|ya?ml)$/i.test(files[d].path)) continue;
+      const gone = new Set();
+      for (const l of lineSets[d]) if (l[0] === '-') for (const x of definitionsIn(l.slice(1), false)) if (/[a-z0-9][A-Z]|_/.test(x) && !stays.has(x)) gone.add(x);
+      for (const x of gone) {
+        const re = new RegExp('(^|[^\\w$])' + x.replace(/[$]/g, '\\$&') + '([^\\w$]|$)');
+        const users = [];
+        for (let u = 0; u < n; u++) if (u !== d && lineSets[u] && files[u].unitOf === files[d].unitOf && lineSets[u].some((l) => l[0] === '-' && re.test(l))) users.push(u);
+        if (users.length !== 1) continue;
+        const u = users[0];
+        if (files[u].add + files[u].del > 6) continue;
+        union(d, u, `both drop ${x}`);
+      }
+    }
+  }
   // Chunks that had no feature signal stay with their file's home chunk.
   const alone = (i) => members(find(i)).length === 1;
   const homeOf = new Map(files.map((f, i) => [f, i]).filter(([f]) => f.unitOf && f.home).map(([f, i]) => [f.unitOf, i]));
@@ -2128,16 +2446,34 @@ function suggestGroups(input, learn = {}) {
   // and the home chunk to a feature that spans other files (the stylesheet's biggest chunk is the
   // new panel's styles). Then the leftovers are that file's other small edits, not part of the
   // panel, and they stay together as the rest of the file.
-  const restOf = new Set();
+  const restOf = new Set(), ownPolish = new Set();
+  const selectorNames = (i) => { const out = new Set(); for (const l of (files[i].diff || '').split('\n')) if (/^[-+]/.test(l) && !/^(\+\+\+|---)/.test(l)) { const sel = l.slice(1).split('{')[0]; for (const m of sel.matchAll(/\.([a-z][\w-]*-[\w-]+)/gi)) out.add(m[1]); } return out; };
+  const polishOf = (idx, featureIdx) => { if (idx.length < 2) return ''; const text = featureIdx.map((k) => files[k].diff || '').join('\n'); const sets = idx.map(selectorNames); return [...sets[0]].find((t) => sets.every((x) => x.has(t)) && !text.includes(t)) || ''; };
   {
     const left = new Map();
     for (let i = 0; i < n; i++) if (files[i].unitOf && !files[i].home && alone(i)) (left.get(files[i].unitOf) || left.set(files[i].unitOf, []).get(files[i].unitOf)).push(i);
     for (const [p, is] of left) {
       const home = homeOf.get(p), mates = members(find(home));
       const spread = new Set(files.map((f, k) => (f.unitOf === p && !is.includes(k) ? find(k) : -1)).filter((r) => r >= 0)).size;
-      const busy = is.length >= 2 && spread >= 3 && mates.some((k) => files[k].path !== p);
+      const busy = (is.length >= 2 && spread >= 3 && mates.some((k) => files[k].path !== p)) || passing.has(home);
       if (busy) { for (const i of is.slice(1)) union(is[0], i, 'same file'); for (const i of is) restOf.add(i); }
-      else for (const i of is) union(home, i, 'same file');
+      else {
+        // Leftover chunks of a stylesheet that restyle the same part (two rules for .cmp-push, far
+        // from the new panel's block that is the sheet's biggest chunk) are a round of polish on that
+        // part: they go together, and not with the home chunk, which never names it.
+        const polish = new Set();
+        if (/\.(s?css|less|sass|styl)$/i.test(p) && is.length >= 2 && mates.some((k) => files[k].path !== p)) {
+          const homeText = mates.filter((k) => files[k].path === p).map((k) => files[k].diff || '').join('\n');
+          const sets = is.map(selectorNames);
+          for (let x = 0; x < is.length; x++) for (let y = x + 1; y < is.length; y++) {
+            const shared = [...sets[x]].find((t) => sets[y].has(t) && !homeText.includes(t));
+            if (!shared) continue;
+            union(is[x], is[y], `both touch ${shared}`, 0.86); polish.add(is[x]); polish.add(is[y]);
+          }
+          for (const i of polish) { restOf.add(i); ownPolish.add(i); }
+        }
+        for (const i of is) if (!polish.has(i)) union(home, i, 'same file');
+      }
     }
   }
   // Do not collect unrelated prose files into a catch-all docs commit. Collections,
@@ -2168,7 +2504,7 @@ function suggestGroups(input, learn = {}) {
       if (!piece.every((i) => files[i].path === p) || piece.some((i) => files[i].home) || piece.every((i) => restOf.has(i))) continue;
       const inside = new Set(piece);
       if ([...linkEvidence, ...heldEvidence].some((e) => inside.has(e.a) && inside.has(e.b) && e.confidence >= MIN_GROUP_LINK_EVIDENCE && /^(uses|both add|both drop|both touch|defines|changes|moves|replaced by) |^same edit$/.test(e.reason))) continue;
-      const mate = [...pieces.values()].filter((q) => q !== piece && q.some((i) => files[i].path === p))
+      const mate = [...pieces.values()].filter((q) => q !== piece && q.some((i) => files[i].path === p && !passing.has(i)))
         .sort((x, y) => Number(y.some((i) => files[i].path === p && files[i].home)) - Number(x.some((i) => files[i].path === p && files[i].home)) || y.length - x.length)[0];
       if (mate) localParent.set(localFind(piece[0]), localFind(mate[0]));
     }
@@ -2302,7 +2638,9 @@ function suggestGroups(input, learn = {}) {
     // drawings every empty state shows) is its own piece of work, not part of whichever new page uses it too.
     const importersOf = (b) => new Set(files.filter((f, k) => k !== b && f.path !== files[b].path && importsIn(addedText(f)).some((spec) => resolveImport(f.path, spec, byPath) === b)).map((f) => f.path)).size;
     const sharedMod = new Set(anchors.filter((b) => importersOf(b) >= 3));
-    for (const e of all) if (cls.has(e.a) && cls.has(e.b) && !sharedMod.has(e.a) && !sharedMod.has(e.b)) cls.set(top(e.b), top(e.a));
+    // (Markup two new modules both spell and nothing else does, the `data-list` of two menus built on
+    // one pattern, is a borrowed shape, not a tie: neither module knows the other is there.)
+    for (const e of all) if (cls.has(e.a) && cls.has(e.b) && !sharedMod.has(e.a) && !sharedMod.has(e.b) && !e.reason.startsWith('both add ')) cls.set(top(e.b), top(e.a));
     for (const a of anchors) for (const b of anchors) {
       if (a === b || top(a) === top(b) || sharedMod.has(a) || sharedMod.has(b)) continue;
       const stem = path.basename(files[b].path, path.extname(files[b].path));
@@ -2313,7 +2651,10 @@ function suggestGroups(input, learn = {}) {
     // Names: telling ones only (camelCase, kebab-case, snake_case), four letters or more.
     const NAME = /[A-Za-z_$][\w$]*(?:-[A-Za-z0-9_$]+)*/g;
     // (aria-haspopup and its like are the platform's words, never a feature's own.)
-    const telling = (t) => t.length >= 5 && /[a-z0-9][A-Z]|[A-Za-z0-9][-_][A-Za-z0-9]/.test(t) && !/^(aria|http|utf|iso|no|x)-/i.test(t);
+    // (Nor is a glyph asked for by name, icon('ArrowDown01', 12): two menus showing the same arrow share only the icon set.)
+    const glyphs = new Set();
+    for (const i of idx) if (!files[i].binary) for (const m of ((files[i].content || '') + '\n' + (files[i].diff || '')).matchAll(/\b[A-Za-z_$]*[iI]con[A-Za-z_$]*\(\s*['"`]([\w-]+)['"`]/g)) glyphs.add(m[1]);
+    const telling = (t) => t.length >= 5 && /[a-z0-9][A-Z]|[A-Za-z0-9][-_][A-Za-z0-9]/.test(t) && !/^(aria|http|utf|iso|no|x)-/i.test(t) && !glyphs.has(t);
     const namesIn = (l) => (l.match(NAME) || []).filter(telling);
     // In a stylesheet only what a selector names counts: every rule spells border-radius.
     const SHEET = /\.(s?css|less|sass|styl)$/i;
@@ -2349,12 +2690,17 @@ function suggestGroups(input, learn = {}) {
     for (let round = 0; round < 3; round++) {
       // A brand-new name on an anchor's line (the id of the button that opens it) is that anchor's too.
       const seen = new Map();
-      for (const i of rest) linesOf.get(i).forEach((l, k) => { if (l[0] !== '+') return; const c = label.get(i)[k]; for (const t of namesAt(i, l)) if (!old.has(t) && !vocab.has(t)) { const s = seen.get(t) || seen.set(t, new Set()).get(t); s.add(c == null ? -1 : c); } });
+      // (One stray line in a long chunk, a button that borrows a class the new menu also uses, speaks
+      // for nothing: its other names stay nobody's.)
+      const thin = new Set(rest.filter((i) => { const ls = label.get(i); return ls.length >= 20 && ls.filter((c) => c != null).length * 20 < ls.length; }));
+      for (const i of rest) linesOf.get(i).forEach((l, k) => { if (l[0] !== '+') return; const c = thin.has(i) ? null : label.get(i)[k]; for (const t of namesAt(i, l)) if (!old.has(t) && !vocab.has(t)) { const s = seen.get(t) || seen.set(t, new Set()).get(t); s.add(c == null ? -1 : c); } });
       let grew = false;
       for (const [t, s] of seen) { const cs = [...s].filter((c) => c !== -1); if (cs.length === 1) { vocab.set(t, cs[0]); grew = true; } }
       if (!grew || !read()) break;
     }
     const side = new Map(anchors.map((a) => [a, top(a)]));
+    const sharedCls = new Set(classes.filter((c) => anchors.every((a) => top(a) !== c || sharedMod.has(a))));
+    const movedFrom = new Set(strong.filter((e) => e.reason.startsWith('moves ') && (sharedMod.has(e.a) || sharedMod.has(e.b))).map((e) => (sharedMod.has(e.a) ? e.b : e.a)));
     const share = new Map(), pure = new Map(); // unit -> how much of it is labelled at all; whether one anchor has most of it
     for (const i of rest) {
       const votes = new Map(), first = new Map(); let got = 0;
@@ -2367,7 +2713,12 @@ function suggestGroups(input, learn = {}) {
       for (const e of strong) { const o = e.a === i ? e.b : e.b === i ? e.a : -1; if (o >= 0 && cls.has(o) && (!sharedMod.has(o) || e.reason.startsWith('moves '))) { held = true; if (!votes.has(top(o))) { votes.set(top(o), 0.5); first.set(top(o), 1e9); } } }
       // Two stray lines in fifty prove nothing: the chunk is someone else's.
       if (!votes.size || (!held && share.get(i) < 0.2)) continue;
-      side.set(i, [...votes].sort((x, y) => y[1] - x[1] || first.get(x[0]) - first.get(y[0]))[0][0]);
+      let ranked = [...votes].sort((x, y) => y[1] - x[1] || first.get(x[0]) - first.get(y[0]));
+      // A shared module's own side takes only its roll-out: the chunks that do little but bring it in
+      // (the import, the one line that now shows a drawing) and the chunk its code was moved out of.
+      // A chunk that builds something else and shows a drawing on the way is that something else's.
+      if (sharedCls.has(ranked[0][0]) && !pure.get(i) && !movedFrom.has(i)) { ranked = ranked.filter(([c]) => !sharedCls.has(c)); if (!ranked.length) continue; }
+      side.set(i, ranked[0][0]);
     }
     // What no anchor claims: pieces that hold together on their own, each sent where its ties point.
     const free = rest.filter((i) => !side.has(i));
@@ -2387,7 +2738,10 @@ function suggestGroups(input, learn = {}) {
         const x = e.reason.match(/^(?:uses|both add|both drop|both touch|defines|changes|moves) (.+)$/)?.[1];
         let c = null;
         if (cls.has(o) || pure.get(o)) c = side.get(o);
-        else if (x) { const ls = new Set(linesOf.get(o).map((l, k) => (l.includes(x) ? label.get(o)[k] : null)).filter((v) => v != null)); if (ls.size === 1) c = [...ls][0]; }
+        // (A custom property is a token any rule may spend: the line that spends it owns nothing by it.)
+        else if (x && !x.startsWith('--')) { const ls = new Set(linesOf.get(o).map((l, k) => (l.includes(x) ? label.get(o)[k] : null)).filter((v) => v != null)); if (ls.size === 1) c = [...ls][0]; }
+        // (Nor does a tie to a shared module's roll-out make a piece part of the roll-out.)
+        if (c != null && sharedCls.has(c) && !e.reason.startsWith('moves ')) c = null;
         if (c != null) votes.set(c, (votes.get(c) || 0) + e.confidence);
       }
       const best = [...votes].sort((x, y) => y[1] - x[1])[0];
@@ -2401,6 +2755,7 @@ function suggestGroups(input, learn = {}) {
     // An anchor nothing else stands with keeps to the biggest part; so does a lone unclaimed chunk.
     const main = stood.slice().sort((x, y) => parts.get(y).length - parts.get(x).length)[0];
     const out = stood.map((c) => parts.get(c));
+    for (const c of stood) if (sharedCls.has(c)) for (const i of parts.get(c)) if (files[i].unitOf) passing.add(i);
     const mainPart = parts.get(main);
     for (const c of classes) if (!stood.includes(c)) mainPart.push(...parts.get(c));
     for (const m of own) {
@@ -2409,7 +2764,8 @@ function suggestGroups(input, learn = {}) {
       const tie = all.filter((e) => (e.a === m[0] || e.b === m[0]) && files[e.a].path === files[e.b].path).sort((x, y) => y.confidence - x.confidence)[0];
       const o = tie ? (tie.a === m[0] ? tie.b : tie.a) : -1;
       const home = out.find((p) => p.includes(o));
-      if (home) home.push(m[0]); else out.push(m);
+      // (Not into a shared module's roll-out, which passes through the file like a sweep.)
+      if (home && !(side.has(o) && sharedCls.has(side.get(o)))) home.push(m[0]); else out.push(m);
     }
     return out;
   };
@@ -2418,6 +2774,11 @@ function suggestGroups(input, learn = {}) {
   // A file whose chunks tie to nothing outside it stays whole. Splitting one file into several commits
   // needs a witness: another file that one of the pieces belongs with (the script's new call and the
   // style it uses). With none, the pieces are one person's pass over one file, and one commit.
+  // Pieces of one file that a hard fact ties to each other are a job of their own, not leftovers of
+  // the file's other work: a function whose signature changed and its changed call, or a name one
+  // piece defines (a def, a const, a module-level NAME = …) and the other starts using.
+  const definesName = (i, x) => definesNameIn(files[i], x);
+  const ownJob = (g, callOnly) => g.idx.length >= 2 && linkEvidence.some((e) => { if (e.confidence < 0.86 || !g.idx.includes(e.a) || !g.idx.includes(e.b) || (callOnly && !e.reason.startsWith('changes '))) return false; if (e.reason.startsWith('changes ')) return true; const m = e.reason.match(/^(?:both add|uses) (\S+)$/); return !!m && (definesName(e.a, m[1]) || definesName(e.b, m[1])); });
   if (!learn.noWholeFile) {
     const pathsOf = (g) => new Set(g.idx.map((i) => files[i].path));
     const solo = new Map();
@@ -2430,7 +2791,12 @@ function suggestGroups(input, learn = {}) {
       const others = groups.filter((g) => g !== s.own[0] && g.idx.some((i) => files[i].path === p));
       if (others.length !== 1) continue;
       const mine = others[0].idx.filter((i) => files[i].path === p);
+      if (mine.every((i) => passing.has(i))) continue; // a sweep went through the file: no feature of it to join
       if (!mine.some((i) => files[i].home) && s.own[0].idx.length > 2) continue;
+      // (In a stylesheet whose biggest chunk is the feature's new block of rules, two pieces or more
+      // that restyle one part the feature's own chunks never name are a round of polish on that
+      // part, not the feature's leftovers.)
+      if (ownJob(s.own[0]) || s.own[0].idx.every((i) => ownPolish.has(i)) || (/\.(s?css|less|sass|styl)$/i.test(p) && mine.some((i) => files[i].home && files[i].add >= 20 && !files[i].del) && polishOf(s.own[0].idx, mine))) continue;
       others[0].idx.push(...s.own[0].idx); s.own[0].idx = [];
     }
     // A short file (eight chunks at most) with two or more of its chunks in one feature and the rest
@@ -2441,7 +2807,10 @@ function suggestGroups(input, learn = {}) {
       const all = files.filter((f) => f.path === p).length;
       const others = groups.filter((g) => !mine.includes(g) && g.idx.some((i) => files[i].path === p));
       if (others.length !== 1 || all > 8 || !others[0].idx.some((i) => files[i].path !== p) || others[0].idx.filter((i) => files[i].path === p).length < 2) continue;
-      for (const g of mine) { others[0].idx.push(...g.idx); g.idx = []; }
+      if (others[0].idx.every((i) => files[i].path !== p || passing.has(i))) continue;
+      // Two pieces or more that a hard fact already ties to each other (a function and its changed
+      // call, a constant and the code that reads it) are a job of their own, not a leftover.
+      for (const g of mine) if (!ownJob(g, true)) { others[0].idx.push(...g.idx); g.idx = []; }
     }
     // The same with more pieces: a long file reworked from top to bottom, most of its chunks already
     // in one commit with the files that work came with, and a handful left over that tie only to
@@ -2452,13 +2821,24 @@ function suggestGroups(input, learn = {}) {
       const all = files.filter((f) => f.path === p).length;
       if (all < 12) continue;
       const host = groups.filter((g) => !s.own.includes(g)).map((g) => [g, g.idx.filter((i) => files[i].path === p).length]).sort((x, y) => y[1] - x[1])[0];
-      if (host && host[1] >= all * 0.6) { for (const g of s.own) { host[0].idx.push(...g.idx); g.idx = []; } continue; }
+      if (host && host[1] >= all * 0.6) { for (const g of s.own) if (!(g.idx.length >= 3 && ownJob(g))) { host[0].idx.push(...g.idx); g.idx = []; } continue; }
       // Or the other way round: seven chunks in ten of the long file are still in pieces of its own, and only a few
       // chunks left with another file's feature. The pieces that stayed are the one pass over this
       // file that has no witness, and they are one commit.
       const mine = s.own.filter((g) => g.idx.length);
       const kept = mine.reduce((t, g) => t + g.idx.length, 0);
       if (mine.length >= 2 && kept >= all * 0.7) { const [first, ...rest] = mine; for (const g of rest) { first.idx.push(...g.idx); g.idx = []; } first.broad = first.idx.length >= 8; }
+    }
+    // A stylesheet that a motion pass went through from top to bottom (half its chunks or more are
+    // the pass) has had its round of polish: the few chunks left over that tie to no other file (a
+    // hover shadow taken out beside the hover lift) are the same round, not commits of their own.
+    for (const [p, s] of solo) {
+      if (!/\.(s?css|less|sass|styl)$/i.test(p)) continue;
+      const mine = s.own.filter((g) => g.idx.length);
+      const pass = mine.find((g) => g.idx.every((i) => motionPass.has(i)));
+      const all = files.filter((f) => f.path === p).length;
+      if (!pass || pass.idx.length < all * 0.5) continue;
+      for (const g of mine) if (g !== pass) { for (const i of g.idx) why[i].add('same kind of edit'); pass.idx.push(...g.idx); g.idx = []; }
     }
     groups = groups.filter((g) => g.idx.length);
   }
@@ -2472,6 +2852,7 @@ function suggestGroups(input, learn = {}) {
     for (const g of groups) {
       const ps = [...pathsOf(g)];
       if (!g.idx.length || ps.length !== 1 || !/\.(go|rs|py)$/i.test(ps[0]) || !g.idx.every((i) => files[i].unitOf)) continue;
+      if (ownJob(g)) continue;
       const mineOf = (h) => h.idx.filter((i) => files[i].path === ps[0]).length;
       const hosts = groups.filter((h) => h !== g && mineOf(h) && pathsOf(h).size >= 2).sort((x, y) => mineOf(y) - mineOf(x));
       if (!hosts.length || (hosts.length > 1 && mineOf(hosts[0]) === mineOf(hosts[1]))) continue;
@@ -2860,10 +3241,35 @@ function suggestGroups(input, learn = {}) {
       for (const [c, paths] of [...gains].sort((a, b) => b[1].size - a[1].size)) {
         if (paths.size < 5) continue;
         const hit = groups.filter((g) => g.idx.length && g.idx.filter((i) => per.get(i)?.has(c)).length * 2 >= g.idx.length).sort((a, b) => b.idx.length - a.idx.length);
-        if (hit.length < 2) continue;
+        if (!hit.length) continue;
+        const several = hit.length >= 2;
+        if (!hit[0].call) hit[0].call = c;
         for (const g of hit.slice(1)) if (!blockedPair(g, hit[0])) moveInto(g, hit[0], `uses ${c}`);
         const mine = pathsOf(hit[0]);
-        for (const g of groups) if (g !== hit[0] && g.idx.length && g.idx.every((i) => files[i].unitOf && mine.has(files[i].path)) && !blockedPair(g, hit[0])) moveInto(g, hit[0], 'same file');
+        // The line that brings the call into a file is part of taking it up there: a chunk of one or
+        // two new import lines, one of them for this call, goes with the sweep and not with whatever
+        // else its other line serves.
+        if (/^[A-Za-z_$][\w$]*$/.test(c)) {
+          const named = new RegExp('^\\+\\s*(?:import\\b[^\'"]*|(?:const|let|var)\\s*\\{[^}]*)(?<![\\w$.])' + c.replace(/\$/g, '\\$') + '(?![\\w$])');
+          for (const g of groups) {
+            if (g === hit[0] || !g.idx.length) continue;
+            const take = g.idx.filter((i) => {
+              if (!files[i].unitOf || !mine.has(files[i].path) || files[i].del || files[i].add > 2) return false;
+              const ls = (files[i].diff || '').split('\n').filter((l) => l[0] === '+' && !l.startsWith('+++'));
+              return ls.length && ls.every((l) => /^\+\s*(import\b|(?:const|let|var)\s.*=\s*require\()/.test(l)) && ls.some((l) => named.test(l));
+            });
+            if (!take.length || blockedPair({ idx: take }, hit[0])) continue;
+            g.idx = g.idx.filter((i) => !take.includes(i));
+            for (const i of take) { why[i].add(`uses ${c}`); hit[0].idx.push(i); }
+          }
+        }
+        for (const i of hit[0].idx) passing.add(i);
+        // The other pieces of a file the sweep mostly is (half its chunks or more) are the same pass. In
+        // a long file it only passed through, the other pieces are other work.
+        const held = new Map(), total = new Map();
+        for (const i of hit[0].idx) held.set(files[i].path, (held.get(files[i].path) || 0) + 1);
+        for (const f of files) if (f.unitOf) total.set(f.path, (total.get(f.path) || 0) + 1);
+        if (several) for (const g of groups) if (g !== hit[0] && g.idx.length && g.idx.every((i) => files[i].unitOf && mine.has(files[i].path) && held.get(files[i].path) * 2 >= total.get(files[i].path)) && !blockedPair(g, hit[0])) moveInto(g, hit[0], 'same file');
       }
       groups = groups.filter((g) => g.idx.length);
     }
@@ -3079,6 +3485,29 @@ function suggestGroups(input, learn = {}) {
       const mine = g.idx.filter((i) => recoloured.has(i));
       if (mine.length >= 3 && mine.length >= 0.75 * g.idx.length) shaped = { type: 'style', emoji: '💄', gitmoji: `Changed colours${mine.length >= 8 ? ' to a new palette' : ''} in ${g.idx.length} places` };
     }
+    // So does a motion pass: "Refined transitions and animations in 31 places", or "Removed …" when
+    // nearly every chunk only takes motion out.
+    if (!shaped && !Array.isArray(learn.fixed)) {
+      const mine = g.idx.filter((i) => motionPass.has(i));
+      if (mine.length >= 6 && mine.length >= 0.75 * g.idx.length) {
+        const count = { animations: 0, transitions: 0, transforms: 0 };
+        for (const i of mine) { const d = (files[i].diff || '').split('\n').filter((l) => /^[-+]/.test(l)).join('\n'); if (/\btransition/.test(d)) count.transitions++; if (/\banimation|@keyframes/.test(d)) count.animations++; if (/\btransform\s*:/.test(d)) count.transforms++; }
+        const said = ['animations', 'transitions', 'transforms'].filter((w) => count[w] >= 3).slice(0, 2);
+        const gone = mine.filter((i) => !files[i].add).length >= 0.8 * mine.length;
+        shaped = { type: 'style', emoji: '💫', gitmoji: `${gone ? 'Removed' : 'Refined'} ${said.length ? list(said) : 'motion'} in ${g.idx.length} places` };
+      }
+    }
+    // A part taken out: two code files or more deleted, none added, and the rest of the commit
+    // mostly deletions too (the markup, the styles, the calls that went with them). The deleted
+    // files say what left: "Removed note reader and note fold motion".
+    if (!shaped && !Array.isArray(learn.fixed)) {
+      const gone = fs_.filter((f) => f.status === 'D' && !f.binary && CODE_FILE.test(f.path));
+      const add = fs_.reduce((t, f) => t + (f.add || 0), 0), del = fs_.reduce((t, f) => t + (f.del || 0), 0);
+      if (gone.length >= 2 && !fs_.some((f) => f.status === 'A') && del >= 3 * add && del >= 40) {
+        const stems = [...new Set(gone.sort((x, y) => (y.del || 0) - (x.del || 0)).map((f) => stemOf(f.path).replace(/[-_]+/g, ' ')))].filter((w) => w.length >= 3);
+        if (stems.length) shaped = { type: 'refactor', emoji: '🔥', gitmoji: `Removed ${list(stems.slice(0, 2))}${stems.length > 2 ? ' and more' : ''}` };
+      }
+    }
     // A helper rolled out: the file that now exports it, and the short edits elsewhere that switch
     // to it. "Moved commit view, run and ui to the shared MS, EASE and leave in motion".
     if (!shaped && !Array.isArray(learn.fixed)) {
@@ -3156,11 +3585,14 @@ function suggestGroups(input, learn = {}) {
       const top = scored.sort((a, b) => multi(b[0]) - multi(a[0]) || b[1] - a[1] || made(b[0]) - made(a[0]) || featureName(b[0]).split(/[ -]/).length - featureName(a[0]).split(/[ -]/).length || a[0].length - b[0].length)[0];
       // A comment that titles what it sits on ("// The side panel: reviewing a batch ...") names the group;
       // one that is a sentence ("// The header should agree: ...") does not.
+      // Several such comments in one change (a long file written section by section, each part with
+      // its own title) title its parts, not the change: then none of them is the name.
       const titled = (() => {
+        const seen = new Set();
         for (const i of g.idx) { const ls = (files[i].diff || '').split('\n');
-          for (let k = 0; k < ls.length - 1; k++) { const m = ls[k].match(/^\+\s*(?:\/\/+|\/\*+|#)\s*(the|a|an)\s+([a-z][a-z-]*(?: [a-z][a-z-]*){0,2}):\s+\S/i);
-            if (m && /^\+\s*(?:export\s+)?(?:async\s+)?(?:function\b|class\b|const\b|let\b|[\w$]+\s*[:=(])/.test(ls[k + 1]) && !NOT_A_THING.test(m[2]) && !/\b(should|must|can|will|is|are|was|does|has)\b/.test(m[2])) return `${m[1].toLowerCase() === 'the' ? 'the' : 'a'} ${m[2].toLowerCase()}`; } }
-        return '';
+          for (let k = 0; k < ls.length - 1; k++) { const m = (files[i].add < 60 || (/^\+(?:\/\/|\/\*|#)/.test(ls[k]) && ls.slice(0, k).filter((l) => l[0] === '+').length < 10)) && ls[k].match(/^\+\s*(?:\/\/+|\/\*+|#)\s*(the|a|an)\s+([a-z][a-z-]*(?: [a-z][a-z-]*){0,2}):\s+\S/i);
+            if (m && /^\+\s*(?:export\s+)?(?:async\s+)?(?:function\b|class\b|const\b|let\b|[\w$]+\s*[:=(])/.test(ls[k + 1]) && !NOT_A_THING.test(m[2]) && !/\b(should|must|can|will|is|are|was|does|has)\b/.test(m[2])) seen.add(`${m[1].toLowerCase() === 'the' ? 'the' : 'a'} ${m[2].toLowerCase()}`); } }
+        return seen.size === 1 ? [...seen][0] : '';
       })();
       // A section divider written with the change (// ---------- incoming: notice commits on the remote,
       // and pull them in safely ----------) titles it better than a bare code name does.
@@ -3168,8 +3600,20 @@ function suggestGroups(input, learn = {}) {
         const found = [];
         for (const i of g.idx) for (const l of (files[i].diff || '').split('\n')) {
           const m = l.match(/^\+\s*(?:\/\/+|\/\*+|#+|<!--)\s*[-=*~]{3,}\s*([A-Za-z].*?)\s*[-=*~]{3,}\s*(?:\*+\/|-->)?\s*$/);
-          if (m && !/[`(){}=<>\[\]]/.test(m[1])) found.push(m[1]);
+          const t = m && m[1].replace(/\s*\([^)]*\)/g, '').trim();
+          if (t && !/[`(){}=<>\[\]]/.test(t)) found.push(t);
         }
+        // Several dividers (a long file rewritten section by section): the one that names the file
+        // most of the change is in titles the whole ("update, whole window" for update.js).
+        if (found.length > 1) {
+          const lines = new Map(); for (const i of g.idx) lines.set(files[i].path, (lines.get(files[i].path) || 0) + files[i].add + files[i].del);
+          const main = stemOf([...lines].sort((x, y) => y[1] - x[1])[0][0]);
+          const hits = main.length >= 4 ? [...new Set(found)].filter((t) => new RegExp(`(^|[^a-z])${main.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}s?([^a-z]|$)`, 'i').test(t) && t.toLowerCase() !== main) : [];
+          if (hits.length !== 1) return '';
+          found.length = 0; found.push(hits[0]);
+        }
+        // "update, whole window" reads as "whole window update".
+        if (found.length === 1) { const m = found[0].match(/^([a-z][a-z-]*), ([a-z][a-z -]*)$/); if (m) found[0] = `${m[2]} ${m[1]}`; }
         if (found.length !== 1) return '';
         const [head, ...rest] = found[0].split(/:\s+/);
         const said = rest.join(': ').split(/[,;—]/)[0].trim();
@@ -3278,7 +3722,8 @@ function suggestGroups(input, learn = {}) {
         const was = names(before.get(fn)), gained = [...names(args)].filter((x) => !was.has(x) && !/^(true|false|null|undefined)$/.test(x));
         if (!gained.length || !featureName(fn)) continue; // "a timeout option to bounded" names no function
         const what = featureName(gained[0]) || gained[0];
-        const gm = `Added ${/^[aeiou]/.test(what) ? 'an' : 'a'} ${what} option to ${featureName(fn) || fn}`;
+        // (A lone letter is said by its name: "an x option", not "a x option".)
+        const gm = `Added ${/^[aeiou]/.test(what) || /^[aefhilmnorsx]$/i.test(what) ? 'an' : 'a'} ${what} option to ${featureName(fn) || fn}`;
         Object.assign(msg, { type: 'feat', emoji: '✨', gitmoji: gm, conventional: (msg.conventional?.match(/^([a-z]+(?:\([^)]*\))?!?: )/)?.[1] || '') + 'add ' + gm.slice(6) });
         break;
       }
@@ -3334,6 +3779,7 @@ function suggestGroups(input, learn = {}) {
         if (pick && !featureName(pick).split(' ').includes(thing)) { const gm = `Added ${featureName(pick)} to ${thing}`; Object.assign(msg, { gitmoji: gm, conventional: (msg.conventional?.match(/^([a-z]+(?:\([^)]*\))?!?: )/)?.[1] || '') + 'add ' + gm.slice(6) }); }
       }
     }
+    if (!shaped) { const gm = thinAddedWhy(msg.gitmoji || '', fs_); if (gm) Object.assign(msg, { gitmoji: gm, conventional: (msg.conventional?.match(/^([a-z]+(?:\([^)]*\))?!?: )/)?.[1] || '') + 'add ' + gm.slice(6) }); }
     // "Reworked the grid" across receipt.js and receipt-image.js: when every script in the commit
     // carries one name and the subject does not, the subject says where ("Reworked the grid in receipt").
     if (!shaped && /^(Reworked|Updated|Refined|Simplified) (the )?[a-z]+( [a-z]+)?$/.test(msg.gitmoji || '')) {
@@ -3407,6 +3853,15 @@ function suggestGroups(input, learn = {}) {
     if (Array.isArray(g.swap) && !shaped && !/^(Changed|Renamed) .* (to|from) /.test(msg.gitmoji)) {
       const gm = `Changed “${g.swap[0]}” to “${g.swap[1]}” across ${fs_.length} files`;
       Object.assign(msg, { type: msg.type === 'test' ? 'chore' : msg.type, gitmoji: gm, conventional: (msg.conventional?.match(/^([a-z]+(?:\([^)]*\))?!?: )/)?.[1] || '') + 'change' + gm.slice(7) });
+    }
+    // A sweep says what it did and how far it went: the option every call gained, the helper every
+    // file took up. "Updated notes and regroup" names two of the fifteen places and not the change.
+    {
+      const nFiles = new Set(fs_.map((f) => f.path)).size;
+      const arg = !shaped && argSweeps.find((a) => a.callee && a.word && g.idx.filter((i) => a.is.includes(i)).length >= g.idx.length * 0.8);
+      const gm = arg ? `Added ${/^[aeiou]/i.test(arg.word) ? 'an' : 'a'} ${arg.word} to ${arg.callee} calls across ${nFiles} files`
+        : g.call && !shaped && nFiles >= 3 && /^(Updated|Refined|Changed|Reworked|Tidied) /.test(msg.gitmoji || '') ? `Wired ${g.call} into ${nFiles} files` : '';
+      if (gm) Object.assign(msg, { gitmoji: gm, conventional: (msg.conventional?.match(/^([a-z]+(?:\([^)]*\))?!?: )/)?.[1] || '') + gm[0].toLowerCase() + gm.slice(1) });
     }
     // Styles that were only taken out (no chunk adds a line) are a removal, named for the property
     // most of the chunks drop: "Removed backdrop filter and glass blur", not "Refined colours in button".
@@ -3485,6 +3940,38 @@ function suggestGroups(input, learn = {}) {
 }
 
 
+// A helper named and nothing more ("Added set html to app") takes its reason from the comment written
+// on top of it: "…, so refreshes don't rebuild the header" -> Added set html so refreshes don't rebuild
+// the header. With no "so", the comment's first clause says what it is for: Added when idle: hidden
+// panels are rebuilt when the main thread is idle.
+function thinAddedWhy(gm, fs_) {
+  const thin = gm.match(/^Added ([a-z][a-z0-9]*(?: [a-z0-9]+){0,2}) to [\w .-]+$/);
+  if (!thin || new Set(fs_.map((f) => f.path)).size > 2) return '';
+  const spaced = (x) => x.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2').replace(/[-_]+/g, ' ').toLowerCase();
+  let said = '';
+  for (const f of fs_) {
+    const ls = (f.diff || '').split('\n');
+    const at = ls.findIndex((l) => l[0] === '+' && [...l.slice(1).matchAll(/(?:function\*?\s+|\b(?:const|let|var|class|def|func|fn)\s+)([A-Za-z_$][\w$]*)/g)].some((m) => spaced(m[1]) === thin[1]));
+    if (at < 1) continue;
+    const above = [];
+    const noteAt = (k) => (k >= 0 && ls[k][0] === '+' ? ls[k].slice(1).trim().match(/^(?:\/\/+|#)\s*(.*)$/)?.[1] : null);
+    for (let k = at - 1; k >= at - 5; k--) { const c = noteAt(k); if (c == null) break; above.unshift(c); }
+    if (above.length === 5 && noteAt(at - 6) != null) continue; // a long note: its last lines start mid-thought
+    said = above.join(' ').replace(/\s+/g, ' ').trim();
+    if (said) break;
+  }
+  if (!said) return '';
+  const lowerFirst = (x) => (/^[A-Z][a-z]/.test(x) ? x[0].toLowerCase() + x.slice(1) : x);
+  const so = said.match(/,?\sso (?:that )?((?:a|an|the|[a-z]+s)\s[^.;:()`]{6,60}?)(?:[.;]|$)/);
+  const first = said.split(/(?<=[.!?])\s/)[0].replace(/[.!?]$/, '');
+  // (A clause that only sets the scene, "Until the real layers are in, …", is not the point: the whole sentence or nothing.)
+  const lead = first.split(/,\s/)[0];
+  const clause = lead.split(' ').length >= 5 && !/^(until|when|while|if|once|before|after|as|with|for|in|on|at|by|unless|since|because)\b/i.test(lead) ? lead : first;
+  let next = '';
+  if (so && so[1].split(' ').length <= 10) next = `Added ${thin[1]} so ${so[1].trim()}`;
+  else if (clause.split(' ').length >= 4 && clause.split(' ').length <= 13 && !/[`(){}=<>\[\]]/.test(clause) && !/^(it|this|that|these|those|see|todo|note|fixme|hack)\b/i.test(clause)) next = `Added ${thin[1]}: ${lowerFirst(clause)}`;
+  return next && next.length <= 72 ? next : '';
+}
 // What a change says about itself, read without any model.
 // Sentences from the comments written with a change: consecutive "+ // ..." lines read as one block.
 function addedComments(fs_) {
@@ -4118,6 +4605,13 @@ function messageForPast(fs_, label, tweaks, verbs, emojiForType) {
       type = kinds.every((k) => k === 'doc' || k === 'text') ? 'docs' : 'feat';
       const ctx = [...new Set(fs_.flatMap(usefulContexts))].filter((c) => c !== label.toLowerCase()).slice(0, 2);
       gm = ctx.length ? `Updated ${list(ctx)}${where && fs_.length === 1 ? ` in ${where}` : ''}` : `Updated ${label.toLowerCase()}`;
+      // "Updated app" says nothing. With no better name, the function git prints for the chunk still
+      // says where the edit is, short words and all: "Updated render now in app".
+      if (!ctx.length && fs_.length === 1 && /^(app|file|files|code|index|main)$/i.test(label)) {
+        const fn = (fs_[0].diff || '').match(/^@@[^@]*@@.*?\b(?:function\*?\s+|const\s+|let\s+|class\s+|def\s+|fn\s+|func\s+)([A-Za-z_$][\w$]{3,})/m)?.[1];
+        const raw = fn ? fn.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/[_$]+/g, ' ').trim().toLowerCase() : '';
+        if (raw && raw !== label.toLowerCase() && /\s/.test(raw)) gm = `Updated ${raw} in ${label.toLowerCase()}`;
+      }
     }
     const next = said.find((x) => x !== best && x.w >= 4 && !gm.includes(x.text) && !sameFact(gm, x));
     if (next && gm.length + next.text.length < 58) gm = joinFact(gm, next);
