@@ -12,7 +12,7 @@ import { mountAbout } from './about.js';
 import { mountSettings } from './settings.js';
 import { openProjectSettings } from './project.js';
 import { openRun, loadRun, running, runCache, runCommand, onRunChange, loadRunning, runningAll, onRunningChange } from './run.js';
-import { initUpdates } from './update.js';
+import { initUpdates, openNotes, replayUpdate } from './update.js';
 import { soundOn, setSound } from './sfx.js';
 import { initSegs, initFluidHover, initMotionSystem, enter, MS, EASE as M_EASE } from './motion.js';
 import { initPalette, open as openPalette } from './palette.js';
@@ -54,7 +54,7 @@ function weekLabel(ws) {
 }
 
 // ---------- state ----------
-const VIEWS = ['week', 'feature', 'release', 'tree', 'commit', 'readme', 'settings', 'about'];
+const VIEWS = ['week', 'release', 'tree', 'commit', 'readme', 'settings', 'about'];
 const PANE_VIEWS = ['tree', 'commit', 'readme', 'settings', 'about'];
 const GLOBAL_VIEWS = ['readme', 'settings', 'about'];
 const isHome = () => state.repo === 'all' && state.view === 'week';
@@ -72,10 +72,10 @@ function writeHash() {
 }
 
 // ---------- data ----------
-async function load() {
+// `also` is another read to wait for (the Commit tab's changes), so the page repaints once with both.
+async function load(_, also) {
   try {
-    const res = await fetch('/api/repos');
-    const data = await res.json();
+    const [data] = await Promise.all([fetch('/api/repos').then((res) => res.json()), also?.catch(() => {})]);
     for (const r of data.repos) {
       for (const c of r.commits) { c.t = Date.parse(c.date); c.repo = r.name; c.url = commitUrl(r, c.sha); }
       r.last = r.commits[0]?.t || 0;
@@ -263,7 +263,6 @@ function paintStats() {
   el.innerHTML = [
     ['Commits', fmt.format(a.commits), delta('commits', true)],
     ['Lines changed', `${compact(a.add + a.del)} <small><span style="color:var(--add)">+${compact(a.add)}</span> <span style="color:var(--del)">−${compact(a.del)}</span></small>`, delta('lines')],
-    ['Features shipped', fmt.format(a.feat), delta('feat')],
   ].map(([l, v, d]) => `<div class="stat"><div class="stat-label">${l}</div><div class="stat-value">${v}</div>${d}</div>`).join('');
 }
 // the week under the pointer is banded through every lane and read out in words
@@ -540,46 +539,6 @@ function renderWeek(list) {
   return html;
 }
 
-function renderFeature(list) {
-  if (!list.length) return emptyState();
-  const map = new Map();
-  for (const c of list) {
-    const areas = c.areas.length ? c.areas : ['Unsorted'];
-    for (const a of areas.slice(0, 3)) {
-      const key = (state.repo === 'all' ? c.repo + ' / ' : '') + a;
-      if (!map.has(key)) map.set(key, { name: a, repo: c.repo, key, commits: [] });
-      map.get(key).commits.push(c);
-    }
-  }
-  featureIndex = map;
-  const feats = [...map.values()].sort((a, b) => b.commits[0].t - a.commits[0].t || b.commits.length - a.commits.length);
-  const limit = state.open.has('features') ? feats.length : 30;
-  let html = `<div class="cols"><span>Feature or area</span><span>Change mix</span><span>Commits</span><span>Lines</span><span>Last change</span><span></span></div>`;
-  for (const f of feats.slice(0, limit)) {
-    const add = f.commits.reduce((s, c) => s + c.add, 0), del = f.commits.reduce((s, c) => s + c.del, 0);
-    const exp = state.expanded.has(f.key);
-    html += `<button class="feat" data-feat="${esc(f.key)}" aria-expanded="${exp}">
-      <span class="feat-name">${esc(f.name)}${state.repo === 'all' ? `<span class="mono">${esc(f.repo)}</span>` : ''}</span>
-      <span>${mixBar(countTypes(f.commits), 96)}</span>
-      <span class="mono">${f.commits.length}</span>
-      <span class="mono lines"><span class="a">+${compact(add)}</span> <span class="d">−${compact(del)}</span></span>
-      <span class="mono when" style="text-align:left">${ago(f.commits[0].t)}</span>
-      <span class="chev">${icon('ArrowRight01', 14)}</span>
-    </button>`;
-    if (exp) {
-      const id = 'f' + hash(f.key);
-      notesSource.set(id, { title: f.name, commits: f.commits });
-      const open = state.open.has(id);
-      const shown = open ? f.commits : f.commits.slice(0, PAGE);
-      html += `<div class="feat-body">${shown.map(row).join('')}
-        <div class="more">${f.commits.length > PAGE ? `<button class="text-btn" data-toggle="${id}">${open ? 'Show less' : `Show ${f.commits.length - PAGE} more`}</button>` : ''}
-        <button class="text-btn" data-story="${esc(f.key)}">${icon('Note01', 14)}Read its story</button></div></div>`;
-    }
-  }
-  if (feats.length > 30) html += `<div class="more"><button class="text-btn" data-toggle="features">${state.open.has('features') ? 'Show fewer' : `Show all ${feats.length} areas`}</button></div>`;
-  return html;
-}
-
 function renderRelease(list) {
   const repos = currentRepos();
   const tagged = repos.filter((r) => r.tags.length);
@@ -782,7 +741,7 @@ function renderNow() {
   const listEl = $('#list');
   listEl.classList.toggle('all-repos', state.repo === 'all');
   // A repo's Overview ends with its releases, across all time; the commit by commit list lives in Tree.
-  listEl.innerHTML = v === 'week' ? (state.repo !== 'all' ? `<h2 class="ov-h">Releases</h2>${renderRelease(allCommits().filter(matches))}` : renderWeek(list)) : v === 'feature' ? renderFeature(list) : renderRelease(list);
+  listEl.innerHTML = v === 'week' ? (state.repo !== 'all' ? `<h2 class="ov-h">Releases</h2>${renderRelease(allCommits().filter(matches))}` : renderWeek(list)) : renderRelease(list);
 }
 
 // Settings is its own page. Commit and Home can open it at a section.
@@ -924,6 +883,8 @@ initPalette((q) => {
   items.push({ group: 'Actions', label: "Print this week's statement", hint: 'every push this week, added up', run: () => setTimeout(openStatement, 200) });
   items.push({ group: 'Actions', label: soundOn() ? 'Turn sounds off' : 'Turn sounds on', hint: 'commit and push sounds', run: () => { setSound(!soundOn()); toast(soundOn() ? 'Sounds on' : 'Sounds off'); } });
   items.push({ group: 'Go to', label: 'Settings', hint: 'Repos, sound, updates', run: () => openSettings() });
+  items.push({ group: 'Actions', label: "What's new", hint: 'what changed in this version', run: () => setTimeout(openNotes, 200) });
+  items.push({ group: 'Actions', label: 'Replay the last update', hint: 'watch the update screen again, nothing is installed', run: () => setTimeout(replayUpdate, 200) });
   if (state.repo !== 'all') {
     items.push({ group: 'Actions', label: 'Shrink media', hint: `${state.repo}: heavy images and videos`, run: () => setTimeout(() => openMedia(state.repo, ctxFor('week')), 200) });
     items.push({ group: 'Run', label: 'Run…', hint: `${state.repo}: all its commands`, run: () => setTimeout(() => openRun(state.repo), 200) });
@@ -934,7 +895,7 @@ initPalette((q) => {
   items.push({ group: 'Go to', label: 'README', hint: 'how staged works', run: () => { state.view = 'readme'; render(); scrollTo({ top: 0 }); } });
   items.push({ group: 'Go to', label: 'About', hint: 'who makes staged, and buy me a coffee', run: openAbout });
   for (const r of repos) items.push({ group: 'Repos', label: r.name, hint: r.dirty ? `${r.dirty} uncommitted` : r.last ? ago(r.last) : '', run: goRepo(r.name) });
-  const views = [['week', 'Overview'], ['feature', 'Features'], ['tree', 'Tree'], ['commit', 'Commit']];
+  const views = [['week', 'Overview'], ['tree', 'Tree'], ['commit', 'Commit']];
   for (const [v, label] of views) items.push({ group: 'Views', label, hint: state.repo === 'all' ? '' : state.repo, run: () => { state.view = v; render(); } });
   const cur = repos.find((r) => r.name === state.repo);
   if (cur) {
@@ -1041,7 +1002,7 @@ new MutationObserver((recs) => {
 (() => {
   if (!('EventSource' in window)) return;
   let boot = null, pending = false;
-  const busy = () => document.querySelector('.modal-wrap, .pal-wrap') || (document.activeElement?.matches('input, textarea') && document.activeElement.value);
+  const busy = () => document.querySelector('.modal-wrap, .pal-wrap, .upv.is-busy') || (document.activeElement?.matches('input, textarea') && document.activeElement.value);
   // Never loop: after 3 automatic reloads in 20 seconds, stop and wait for a manual refresh.
   const looping = () => {
     try {
@@ -1060,8 +1021,19 @@ new MutationObserver((recs) => {
   es.addEventListener('hello', (e) => { const id = JSON.parse(e.data); if (boot && boot !== id) reload(); boot = id; });
   es.addEventListener('change', (e) => {
     const { file } = JSON.parse(e.data);
+    // An update is under way: its files are changing and staged is about to restart. The update screen
+    // reloads the page itself when the new staged is up, so nothing here should be swapped in between.
+    if (document.querySelector('.upv.is-busy')) return;
     if (/\.css$/.test(file)) {
-      for (const l of document.querySelectorAll('link[rel="stylesheet"]')) l.href = l.href.replace(/(\?.*)?$/, `?v=${Date.now()}`);
+      // The new sheet loads beside the old one and replaces it only once it has arrived. If staged is
+      // down at that moment the old one simply stays, so the page can never be left without its styles.
+      for (const l of document.querySelectorAll('link[rel="stylesheet"]:not([data-next])')) {
+        const next = l.cloneNode();
+        next.dataset.next = '1'; next.href = l.href.replace(/(\?.*)?$/, `?v=${Date.now()}`);
+        next.onload = () => { delete next.dataset.next; l.remove(); };
+        next.onerror = () => next.remove();
+        l.after(next);
+      }
       return;
     }
     reload();

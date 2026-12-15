@@ -272,3 +272,19 @@ export function sfxCopy() {
   tick({ vol: 0.045 });
   note(hz(19), { at: 0.015, dur: 0.07, vol: 0.04, wet: false });
 }
+
+// The update curtain closing: two long velvet swishes from the wings, the rings rattling along the
+// rail, and a soft thud as the two halves meet in the middle.
+export function sfxCurtainShut() {
+  air({ dur: 1.05, vol: 0.075, from: 380, to: 1500, q: 0.45 });
+  air({ at: 0.06, dur: 0.95, vol: 0.05, from: 900, to: 2600, q: 0.6 });
+  for (let i = 0; i < 14; i++) { const t = 0.05 + i * 0.058 + (i % 3) * 0.008; air({ at: t, dur: 0.028, vol: 0.022 * (1 - i / 18), from: 3600 + (i % 4) * 500, to: 5200, q: 4 }); }
+  note(hz(-29), { at: 0.86, dur: 0.34, vol: 0.13, glide: 0.75 });
+  air({ at: 0.86, dur: 0.16, vol: 0.05, from: 700, to: 260, q: 1 });
+}
+// The curtain drawn back on what changed: a quicker swish and a warm open chord, rising.
+export function sfxCurtainOpen() {
+  air({ dur: 0.8, vol: 0.06, from: 1400, to: 420, q: 0.5 });
+  for (let i = 0; i < 9; i++) air({ at: 0.04 + i * 0.05, dur: 0.026, vol: 0.018 * (1 - i / 12), from: 4200, to: 5600, q: 4 });
+  [-12, -5, 0, 4, 7].forEach((s, i) => note(hz(s), { at: 0.32 + i * 0.07, dur: 1.5 - i * 0.12, vol: 0.06 - i * 0.006, pan: (i - 2) * 0.18 }));
+}

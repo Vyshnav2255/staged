@@ -12,9 +12,13 @@
   <meta name="theme-color" content="#fafaf9" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0d0d0d" media="(prefers-color-scheme: dark)">
   <link rel="preload" href="fonts/Akt-Variable.woff2" as="font" type="font/woff2" crossorigin>
+  <!-- Just updated: keep the window dark until the update screen is up, so the app never flashes in between. -->
+  <script>try { if (sessionStorage.getItem('staged-updated') || localStorage.getItem('staged-updated')) document.documentElement.classList.add('upd-on'); } catch {}</script>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
+  <!-- Just updated: the update screen as it looked before the reload, held in place until the real one has drawn. -->
+  <script>try { var h = sessionStorage.getItem('staged-upd-hold'); sessionStorage.removeItem('staged-upd-hold'); if (h && document.documentElement.classList.contains('upd-on')) document.body.insertAdjacentHTML('afterbegin', h); } catch (e) {}</script>
   <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><pattern id="ink-ht" width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><circle class="ht-dot" cx="2" cy="2" r=".85"/></pattern><pattern id="ink-hl" width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><circle class="hl-dot" cx="2" cy="2" r="1.25"/></pattern><filter id="ink-gr" x="-5%" y="-5%" width="110%" height="110%"><feTurbulence type="fractalNoise" baseFrequency="1.1" numOctaves="2" seed="4" result="n"/><feColorMatrix in="n" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 -5 3.7" result="m"/><feComposite in="SourceGraphic" in2="m" operator="in"/></filter><pattern id="st-diag" width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="1" height="4" fill="rgb(255 255 255 / .22)"/></pattern></defs></svg>
   <div class="shell">
     <aside class="side">
@@ -42,7 +46,6 @@
       <div class="controls">
         <div class="seg scroll-fade-x" id="viewSeg" role="tablist" aria-label="Group changes">
           <button data-v="week" role="tab">Overview</button>
-          <button data-v="feature" role="tab">Features</button>
           <button data-v="tree" role="tab">Tree</button>
           <button data-v="commit" role="tab">Commit <span class="count mono" id="dirtyCount"></span></button>
         </div>
