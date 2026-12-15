@@ -1167,7 +1167,8 @@ button:focus-visible, select:focus-visible, a:focus-visible { outline: 2px solid
 .cmp-item.is-busy { background: var(--hover); }
 .cmp-foot .cmp-push { flex: 1; justify-content: center; height: 38px; position: relative; overflow: hidden; isolation: isolate; user-select: none; -webkit-user-select: none; touch-action: none; transition: transform .2s cubic-bezier(.32, .72, 0, 1); }
 .cmp-push > .ic, .cmp-lbl { position: relative; z-index: 1; }
-.px-charge { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 0; pointer-events: none; }
+.cmp-push.is-charging .cmp-lbl, .cmp-push.is-charging > .ic { text-shadow: 0 0 1px rgb(12 10 9 / .55), 0 1px 3px rgb(12 10 9 / .45); }
+.px-charge { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 0; pointer-events: none; image-rendering: pixelated; }
 .cmp-charge { position: absolute; inset: 0; z-index: 0; background: linear-gradient(90deg, color-mix(in srgb, var(--logo-2) 70%, var(--ink)), var(--logo-2)); transform: scaleX(0); transform-origin: left; pointer-events: none; }
 .cmp-lbl-hold { display: none; }
 .cmp-push.is-charging .cmp-lbl-idle { display: none; }
@@ -1191,7 +1192,7 @@ button:focus-visible, select:focus-visible, a:focus-visible { outline: 2px solid
  .cmp-push.is-approved .cmp-lbl-hold { display: none; }
 .cmp-push.is-approved .cmp-lbl { display: inline-flex; align-items: center; gap: 6px; }
 @keyframes cmp-nfc { 50% { transform: scale(1.18); opacity: .6; } }
-.cmp-foot .cmp-push.is-approved, .cmp-foot .cmp-push.is-approved:hover, .cmp-foot .cmp-push.is-approved:disabled { background: var(--logo-2); color: #0c0a09; opacity: 1; }
+.cmp-foot .cmp-push.is-approved, .cmp-foot .cmp-push.is-approved:hover, .cmp-foot .cmp-push.is-approved:disabled { background: #14724d; color: #fafaf9; opacity: 1; }
 .cmp-push.is-approved .cmp-charge { display: none; }
 .cmp-lbl { display: inline-flex; align-items: center; gap: 6px; }
 .cmp-item.is-armed .cmp-dot::before { transform: scale(1.45); background: var(--logo-2); box-shadow: 0 0 0 4px color-mix(in srgb, var(--logo-2) 30%, transparent), 0 0 12px color-mix(in srgb, var(--logo-2) 55%, transparent); }

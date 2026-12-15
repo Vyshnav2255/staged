@@ -133,8 +133,15 @@ function renderSidebar() {
     </button>`;
   }
   html += `<p class="side-empty muted" ${repos.some((r) => !state.sideQ || r.name.toLowerCase().includes(state.sideQ.toLowerCase())) ? 'hidden' : ''}>No repo matches</p></div>`;
-  $('#repos').innerHTML = html;
+  // Leave the sidebar alone when nothing in it changed, so a refresh doesn't blink it or lose its scroll.
+  const box = $('#repos');
+  if (box.__html === html && box.firstElementChild) return;
+  const top = box.querySelector('.repo-list')?.scrollTop || 0;
+  box.innerHTML = html; box.__html = html;
+  if (top) box.querySelector('.repo-list').scrollTop = top;
 }
+// Write HTML only when it differs from what's already there, so refreshes don't rebuild the header.
+function setHTML(el, html) { if (el && el.__html !== html) { el.innerHTML = html; el.__html = html; } }
 // Compact sidebar (Settings › Sidebar): one line per repo, with what matters at the right edge:
 // the server's port while one runs, else how many files wait to commit, else how long since the last commit.
 function sideEnd(r) {
@@ -187,23 +194,24 @@ function renderHeader() {
     // Home's title says what's waiting (today.js keeps it current); the date sits at the far right.
     const hl = isHome() ? homeHeadline() : null;
     $('#title').textContent = hl?.title || greeting();
-    $('#meta').innerHTML = `<span class="home-sub">${esc(hl?.sub || '')}</span><span class="home-date">${icon('Calendar03', 13)}${new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date())}</span>`;
+    setHTML($('#meta'), `<span class="home-sub">${esc(hl?.sub || '')}</span><span class="home-date">${icon('Calendar03', 13)}${new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date())}</span>`);
     gh.hidden = true; $('#ghPutBtn').hidden = true;
   } else {
     const r = repos[0];
-    $('#title').textContent = r.name;
-    $('#meta').innerHTML = branchButton(r.branch);
+    if ($('#title').textContent !== r.name) $('#title').textContent = r.name;
+    let metaHtml = branchButton(r.branch);
     gh.hidden = !r.remote;
     { const pb = $('#ghPutBtn'); pb.hidden = !!r.remote || GLOBAL_VIEWS.includes(state.view); if (!pb.innerHTML) pb.innerHTML = githubButton(); }
     gh.href = r.remote || '#';
-    { const h = hostOf(r); gh.innerHTML = icon(h.icon, 16); gh.title = `Open ${r.name} on ${h.name}`; gh.setAttribute('aria-label', gh.title); }
+    { const h = hostOf(r); setHTML(gh, icon(h.icon, 16)); gh.title = `Open ${r.name} on ${h.name}`; gh.setAttribute('aria-label', gh.title); }
     const rs = state.repoState && state.repoState.repo === r.name ? state.repoState : null;
-    if (rs && rs.behind) $('#meta').innerHTML += `<span>${icon('ArrowDown01', 13)}${rs.behind} behind</span>`;
+    if (rs && rs.behind) metaHtml += `<span>${icon('ArrowDown01', 13)}${rs.behind} behind</span>`;
+    setHTML($('#meta'), metaHtml);
   }
   const push = $('#pushBtn');
   const rs2 = state.repo !== 'all' && state.repoState && state.repoState.repo === state.repo ? state.repoState : null;
   push.hidden = !(rs2 && rs2.ahead && !GLOBAL_VIEWS.includes(state.view));
-  push.innerHTML = `${icon('ShoppingCart01', 16)}<span>Cart</span><b>${rs2?.ahead || ''}</b>`;
+  setHTML(push, `${icon('ShoppingCart01', 16)}<span>Cart</span><b>${rs2?.ahead || ''}</b>`);
   push.title = 'Open the cart';
   $('#projectBtn').hidden = state.repo === 'all' || GLOBAL_VIEWS.includes(state.view);
   { const nb = $('#newRepoBtn'); nb.hidden = !isHome(); if (!nb.innerHTML) nb.innerHTML = `${icon('Add01', 16)}<span>New repo</span>`; }
@@ -213,9 +221,9 @@ function renderHeader() {
   $('#settingsLink').setAttribute('aria-current', state.view === 'settings');
   $('#aboutLink').setAttribute('aria-current', state.view === 'about');
   if (GLOBAL_VIEWS.includes(state.view)) $('#runBtn').hidden = true;
-  if (state.view === 'readme') { $('#title').textContent = 'README'; $('#meta').innerHTML = '<span>How staged works</span>'; gh.hidden = true; push.hidden = true; }
-  if (state.view === 'about') { $('#title').textContent = 'About'; $('#meta').innerHTML = ''; gh.hidden = true; push.hidden = true; }
-  if (state.view === 'settings') { $('#title').textContent = 'Settings'; $('#meta').innerHTML = '<span>Repos, sound and updates</span>'; gh.hidden = true; push.hidden = true; }
+  if (state.view === 'readme') { $('#title').textContent = 'README'; setHTML($('#meta'), '<span>How staged works</span>'); gh.hidden = true; push.hidden = true; }
+  if (state.view === 'about') { $('#title').textContent = 'About'; setHTML($('#meta'), ''); gh.hidden = true; push.hidden = true; }
+  if (state.view === 'settings') { $('#title').textContent = 'Settings'; setHTML($('#meta'), '<span>Repos, sound and updates</span>'); gh.hidden = true; push.hidden = true; }
   const viewTabs = [...document.querySelectorAll('#viewSeg button')];
   const hasViewTab = viewTabs.some((b) => b.dataset.v === state.view);
   for (const b of viewTabs) {
@@ -823,7 +831,7 @@ function paintRunBtn() {
   b.hidden = repo === 'all' || GLOBAL_VIEWS.includes(state.view);
   const n = running(repo).length;
   b.classList.toggle('is-live', n > 0);
-  b.innerHTML = n ? `<i class="run-dot" aria-hidden="true"></i><span>Running${n > 1 ? ` ${n}` : ''}</span>` : `${icon('Play', 15)}<span>Run</span>`;
+  setHTML(b, n ? `<i class="run-dot" aria-hidden="true"></i><span>Running${n > 1 ? ` ${n}` : ''}</span>` : `${icon('Play', 15)}<span>Run</span>`);
   b.title = n ? running(repo).map((j) => j.label).join(', ') : 'Run this project';
 }
 onRunChange((repo) => { if (repo === state.repo) paintRunBtn(); });
