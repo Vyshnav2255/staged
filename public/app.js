@@ -2,8 +2,8 @@ import { icon } from './icons.js';
 import { emojify } from './fluent.js';
 import { openNewRepo, closeNewRepo } from './newrepo.js';
 import { openGithub, closeGithub, githubButton } from './github.js';
-import { mountCommit, refreshCommit, setPanelRoute, openPanel, refreshCart, openStatement, renameLast, applyStyle, learnedStyle } from './commit-view.js';
-import { mountTree } from './tree.js';
+import { mountCommit, prefetchChanges, refreshCommit, setPanelRoute, openPanel, refreshCart, openStatement, renameLast, applyStyle, learnedStyle } from './commit-view.js';
+import { mountTree, prefetchTree } from './tree.js';
 import { bar } from './bar.js';
 import { mountKinds, openMedia } from './health.js';
 import { mountHome, homeHeadline, homeSkeleton } from './today.js';
@@ -236,7 +236,7 @@ function greeting() {
 }
 
 // ---------- render: stats ----------
-// The stats card: commits, lines changed and features shipped in the range, each against the previous range.
+// The stats card: commits and lines changed in the range, each against the previous range.
 let statList = [];
 function renderStats(list) {
   statList = list;
@@ -251,7 +251,7 @@ function paintStats() {
     const end = rangeStart(), start = end - n * WEEK;
     prev = allCommits().filter((c) => c.t >= start && c.t < end && matches(c));
   }
-  const sum = (l) => ({ commits: l.length, add: l.reduce((s, c) => s + c.add, 0), del: l.reduce((s, c) => s + c.del, 0), feat: l.filter((c) => c.type === 'feature').length });
+  const sum = (l) => ({ commits: l.length, add: l.reduce((s, c) => s + c.add, 0), del: l.reduce((s, c) => s + c.del, 0) });
   const a = sum(list), b = prev && sum(prev);
   // The comparison is named once, on the first tile; the others just show the change.
   const delta = (k, first) => {
@@ -694,7 +694,26 @@ function render() {
   if (state.view === 'release') state.view = 'week'; // Releases live on a repo's Overview now
   const place = state.repo + '|' + state.view;
   const moved = lastPlace && place !== lastPlace;
-  if (moved && document.startViewTransition && !matchMedia('(prefers-reduced-motion: reduce)').matches && !document.hidden) {
+  // Going to a repo's Commit or Tree tab: read its data first (briefly), then switch the page once with the
+  // cards already there. Before, the page faded to a skeleton and then the cards rose in: a double refresh.
+  // The sidebar moves straight away so the click still answers at once.
+  if (moved && (state.view === 'commit' || state.view === 'tree') && state.repo !== 'all') {
+    if (waitingPlace === place) return;
+    waitingPlace = place;
+    renderSidebar();
+    // The tab highlight glides now, not after the wait, so the click answers at once.
+    for (const t of document.querySelectorAll('#viewSeg button')) t.setAttribute('aria-selected', t.dataset.v === state.view);
+    const go = () => { if (waitingPlace !== place) return; waitingPlace = null; if (state.repo + '|' + state.view === place) renderMoved(); };
+    Promise.race([state.view === 'tree' ? prefetchTree(state.repo) : prefetchChanges(state.repo), new Promise((r) => setTimeout(r, 900))]).then(go);
+    return;
+  }
+  waitingPlace = null;
+  if (moved) return renderMoved();
+  renderNow();
+}
+let waitingPlace = null;
+function renderMoved() {
+  if (document.startViewTransition && !matchMedia('(prefers-reduced-motion: reduce)').matches && !document.hidden) {
     document.startViewTransition(() => renderNow());
     return;
   }
@@ -714,13 +733,14 @@ function renderNow() {
   main.classList.toggle('is-searching', !!state.q); // while searching, only the matching changes show
   const homeEl = $('#home');
   homeEl.hidden = !isHome();
-  if (isHome()) { mountHome(homeEl, ctxFor('home')); for (const x of PANE_VIEWS) { const el = document.getElementById('pane-' + x); if (el) el.hidden = true; } return; }
+  if (isHome()) { $('#scopeSeg').classList.add('is-off'); mountHome(homeEl, ctxFor('home')); for (const x of PANE_VIEWS) { const el = document.getElementById('pane-' + x); if (el) el.hidden = true; } return; }
   main.classList.toggle('is-pane', PANE_VIEWS.includes(v));
   $('#q').placeholder = state.repo === 'all' && (v === 'commit' || v === 'tree') ? 'Find a repo' : v === 'commit' ? 'Filter files' : v === 'tree' ? 'Find in tree' : 'Search changes';
   // Nothing to search in a repo with no commits yet (unless a search is already typed).
-  { const r = state.data.repos.find((x) => x.name === state.repo); $('.search').hidden = !state.q && ['week', 'feature', 'release'].includes(v) && state.repo !== 'all' && !(r?.commits?.length); }
+  { const r = state.data.repos.find((x) => x.name === state.repo); $('.search').hidden = !state.q && ['week', 'release'].includes(v) && state.repo !== 'all' && !(r?.commits?.length); }
   for (const x of PANE_VIEWS) { const el = document.getElementById('pane-' + x); if (el) el.hidden = x !== v; }
   $('#list').hidden = PANE_VIEWS.includes(v);
+  $('#scopeSeg').classList.toggle('is-off', !(v === 'tree' && state.repo !== 'all'));
   if (PANE_VIEWS.includes(v)) {
     const el = pane(v);
     el.hidden = false;
@@ -956,7 +976,7 @@ $('#list').addEventListener('click', (e) => {
 addEventListener('keydown', (e) => {
   if (e.target.matches('input, textarea, select')) { if (e.key === 'Escape') e.target.blur(); return; }
   if (e.key === '/') { e.preventDefault(); $('#q').focus(); }
-  if (e.key === 'r' && !e.metaKey && !e.ctrlKey) { load(); if (state.view === 'commit') refreshCommit(); }
+  if (e.key === 'r' && !e.metaKey && !e.ctrlKey) refreshAll();
 });
 // Redraw the chart whenever its box changes size: the window, or the cart opening beside it.
 let rT, chartW = 0;
@@ -966,7 +986,16 @@ new ResizeObserver(([e]) => {
   chartW = w; clearTimeout(rT);
   rT = setTimeout(() => state.data && !$('#chart').closest('[hidden]') && renderChart(visible()), 60);
 }).observe($('#chart'));
-addEventListener('focus', () => { if (state.data) { load(false); if (state.view === 'commit') refreshCommit(); else refreshCart(); } });
+// Coming back to staged re-reads everything once. On the Commit tab the repos and the changes are read
+// together and painted in one go (they used to land one after the other: a double refresh).
+let refreshing = null;
+function refreshAll() {
+  if (refreshing) return refreshing;
+  const changes = state.view === 'commit' ? refreshCommit({ hold: true }) : (refreshCart(), null);
+  refreshing = load(false, changes).finally(() => { refreshing = null; });
+  return refreshing;
+}
+addEventListener('focus', () => { if (state.data) refreshAll(); });
 
 readHash();
 refreshRepoState();

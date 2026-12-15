@@ -207,14 +207,21 @@ function mergeFiles(newFiles) {
   }
 }
 
-async function loadChanges(repo, { keep } = {}) {
+// hold: read and apply the changes but leave the painting to the caller (a focus refresh paints the
+// whole page once when the repos are read too).
+async function loadChanges(repo, { keep, hold } = {}) {
   const same = cs.repo === repo;
+  // A read started ahead of time (switching repo onto the Commit tab) is used instead of a new one.
+  // If it has already landed, the cards draw straight away: no skeleton, no second animation.
+  const early = !keep && pre?.repo === repo && Date.now() - pre.at < 5000 ? pre : null;
+  if (early || pre?.repo !== repo) pre = null;
+  const ready = early && early.data ? early : null;
   cs.repo = repo;
   cs.loading = !same || !cs.data;
   if (!same) { cs.data = null; cs.groups = []; cs.off.clear(); cs.open.clear(); cs.bodyOpen.clear(); cs.hunksOff.clear(); cs.hunkOpen.clear(); cs.panel = { mode: null, order: [], state: new Map(), pushed: null, fresh: null }; cs.banner = null; cs.error = ''; }
-  draw();
+  if (!ready && (!hold || cs.loading)) draw();
   try {
-    const data = await api(`/api/changes?repo=${encodeURIComponent(repo)}`);
+    const data = ready ? ready.data : early ? await early.p.then(() => { if (early.err) throw early.err; return early.data; }) : await api(`/api/changes?repo=${encodeURIComponent(repo)}`);
     if (cs.repo !== repo) return;
     cs.data = data;
     if (pd.repo === repo) Object.assign(pd, { branch: data.branch, canUndo: data.canUndo, outgoing: data.outgoing, at: Date.now() });
@@ -228,8 +235,18 @@ async function loadChanges(repo, { keep } = {}) {
     cs.error = e.message;
   }
   cs.loading = false;
-  if (!same || !keep) intro();
-  draw();
+  if ((!same || !keep) && !ready) intro();
+  if (!hold) draw();
+}
+// Start reading a repo's changes before its Commit tab shows, so the page can switch once, cards and all.
+let pre = null;
+export function prefetchChanges(repo) {
+  if (cs.repo === repo && cs.data) return Promise.resolve();
+  if (pre?.repo === repo) return pre.p;
+  const me = { repo, at: Date.now() };
+  me.p = api(`/api/changes?repo=${encodeURIComponent(repo)}`).then((d) => { me.data = d; }, (e) => { me.err = e; });
+  pre = me;
+  return me.p;
 }
 // Cards rise in one after another only when a repo's changes first show up, not on every redraw.
 let introT;
@@ -267,8 +284,13 @@ export function mountCommit(el, context) {
   if (cs.repo !== ctx.repo || !cs.data) loadChanges(ctx.repo);
   else draw();
 }
-export function refreshCommit() {
-  if (host && ctx && ctx.repo !== 'all' && cs.repo === ctx.repo && !cs.busy) loadChanges(ctx.repo, { keep: true });
+// One re-read at a time: a second ask while one is out shares it instead of reading (and painting) again.
+let rereading = null;
+export function refreshCommit({ hold } = {}) {
+  if (!(host && ctx && ctx.repo !== 'all' && cs.repo === ctx.repo && !cs.busy)) return Promise.resolve();
+  if (rereading) return rereading;
+  rereading = loadChanges(ctx.repo, { keep: true, hold }).finally(() => { rereading = null; });
+  return rereading;
 }
 
 // ---------- drawing ----------

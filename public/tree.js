@@ -7,7 +7,7 @@ import { ART_ERROR } from './empty-art.js';
 
 const ROW = 36;      // row height
 const LANE = 16;     // lane spacing
-const PAD = 14;      // left padding inside the graph
+const PAD = 14.5;    // left padding inside the graph; the half pixel puts 1px lines and odd-sized squares on whole pixels
 const LANE_COLORS = ['var(--lane-0)', 'var(--t-feature)', 'var(--t-ui)', 'var(--t-fix)', 'var(--t-refactor)', 'var(--t-perf)'];
 
 const st = { repo: null, data: null, branches: null, all: true, limit: 300, open: null, hover: null, error: '' };
@@ -29,14 +29,47 @@ function stashCard(s) {
 
 export function mountTree(el, context) {
   host = el; ctx = context;
+  const seg = document.getElementById('scopeSeg');
+  if (seg && !seg.dataset.treeBound) {
+    seg.dataset.treeBound = '1';
+    seg.addEventListener('click', (e) => { const b = e.target.closest('[data-scope]'); if (!b || !host || (b.dataset.scope === 'all') === st.all) return; st.all = b.dataset.scope === 'all'; st.open = null; syncScope(); load(); });
+  }
+  syncScope();
   if (!host.dataset.treeBound) {
     host.addEventListener('click', onClick);
     host.addEventListener('mouseover', onOver);
     host.addEventListener('mouseleave', () => setHover(null));
     host.dataset.treeBound = '1';
   }
-  if (st.repo !== ctx.repo) { st.repo = ctx.repo; st.data = null; st.branches = null; st.open = null; st.limit = 300; load(); loadBranches(); }
+  if (st.repo !== ctx.repo) {
+    st.repo = ctx.repo; st.data = null; st.branches = null; st.open = null; st.limit = 300;
+    // Read ahead by the page switch (prefetchTree): draw the tree at once, with no loading line and no second paint.
+    const early = pre?.repo === ctx.repo && pre.graph && Date.now() - pre.at < 5000 ? pre : null;
+    pre = null;
+    if (early) { st.data = early.graph; st.error = ''; st.branches = early.state; draw(false); if (!early.state) loadBranches(); }
+    else { load(); loadBranches(); }
+  }
   else draw(false);
+}
+
+// Called just before the page switches to a repo's Tree, so the switch lands on the finished tree.
+let pre = null;
+export function prefetchTree(repo) {
+  if (st.repo === repo && st.data) return Promise.resolve();
+  if (pre?.repo === repo && Date.now() - pre.at < 5000) return pre.p;
+  const me = { repo, at: Date.now(), graph: null, state: null };
+  const r = encodeURIComponent(repo);
+  me.p = Promise.all([
+    api(`/api/x/graph?repo=${r}&limit=300&all=${st.all ? 1 : 0}`).then((d) => { me.graph = d; }).catch(() => {}),
+    api(`/api/x/state?repo=${r}`).then((x) => { me.state = x; }).catch(() => {}),
+  ]);
+  pre = me;
+  return me.p;
+}
+
+// "All branches / This branch" sits in the top controls row, beside the view tabs.
+function syncScope() {
+  for (const b of document.querySelectorAll('#scopeSeg [data-scope]')) b.setAttribute('aria-selected', (b.dataset.scope === 'all') === st.all);
 }
 
 async function loadBranches() {
@@ -96,12 +129,15 @@ function dayLabel(iso) {
   if (diff === 1) return 'Yesterday';
   return dayFmt.format(d) + (d.getFullYear() !== t.getFullYear() ? ` '${String(d.getFullYear()).slice(2)}` : '');
 }
-const y = (row) => row * ROW + ROW / 2;
+// Rows are not all one height: a release is a taller milestone row. draw() fills these in.
+const REL = 68;      // height of a release row
+let TOPS = [], HS = [], HT = 0;
+const y = (row) => TOPS[row] + HS[row] / 2 + 0.5;
 
 function edgePath(e, total) {
   const x1 = x(e.fromLane), y1 = y(e.from), x2 = x(e.lane);
   const endRow = e.to === null ? total : e.to;
-  const yEnd = e.to === null ? total * ROW : y(e.to);
+  const yEnd = e.to === null ? HT : y(e.to);
   const xEnd = e.to === null ? x2 : x2;
   if (x1 === x2) return `M${x1},${y1} L${xEnd},${yEnd}`;
   // bend into the lane within the next row, then run straight
@@ -115,12 +151,19 @@ function edgePath(e, total) {
 
 function refPills(refs, isHead) {
   const out = [];
+  // Fewer pills: origin/HEAD only repeats origin's main branch, and a remote branch sitting on the same
+  // commit as its local twin says "in sync", which the local pill's tooltip now says instead.
+  const local = new Set(refs.filter((r) => !r.startsWith('tag: ') && r !== 'HEAD').map((r) => r.replace(/^HEAD -> /, '')).filter((r) => !r.includes('/')));
+  const twin = (name) => refs.find((r) => r.includes('/') && !r.startsWith('tag: ') && r.slice(r.indexOf('/') + 1) === name);
+  const tip = (name) => (twin(name) ? ` title="Same as ${esc(twin(name))}"` : '');
   for (const r of refs) {
-    if (r.startsWith('HEAD -> ')) out.push(`<span class="ref is-head">${icon('GitBranch', 12)}${esc(r.slice(8))}</span>`);
+    if (!r.startsWith('tag: ') && /^[^/]+\/HEAD$/.test(r)) continue;
+    if (!r.startsWith('tag: ') && !r.startsWith('HEAD -> ') && r.includes('/') && local.has(r.slice(r.indexOf('/') + 1))) continue;
+    if (r.startsWith('HEAD -> ')) out.push(`<span class="ref is-head"${tip(r.slice(8))}>${icon('GitBranch', 12)}${esc(r.slice(8))}</span>`);
     else if (r === 'HEAD') out.push(`<span class="ref is-head">HEAD</span>`);
     else if (r.startsWith('tag: ')) out.push(`<span class="ref is-tag">${icon('Tag01', 12)}${esc(r.slice(5))}</span>`);
     else if (r.includes('/')) out.push(`<span class="ref is-remote">${esc(r)}</span>`);
-    else out.push(`<span class="ref">${icon('GitBranch', 12)}${esc(r)}</span>`);
+    else out.push(`<span class="ref"${tip(r)}>${icon('GitBranch', 12)}${esc(r)}</span>`);
   }
   void isHead;
   return out.join('');
@@ -175,6 +218,20 @@ function draw(animate) {
   const list = commits.map((c, i) => {
     const newDay = i === 0 || dayKey(c) !== dayKey(commits[i - 1]);
     const hit = hits.has(i);
+    if (relAt[i]) {
+      const r = relInfo(i), ver = relAt[i].replace(/^v/, '');
+      const plain = new RegExp(`^\\W*(released?|version|v)?\\s*v?${ver.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\W*$`, 'i').test(c.subject);
+      const rest = c.refs.filter((x) => x !== 'tag: ' + relAt[i]);
+      return `<div class="t-row is-release ${hit ? 'is-hit' : q ? 'is-dim' : ''} ${st.open === c.sha ? 'is-open' : ''} ${c.sha === head ? 'is-headrow' : ''}" data-row="${i}" data-sha="${c.sha}" style="--d:${motion ? Math.min(i * 8, 320) + 40 : 0}ms">
+      <span class="t-subj t-rel">
+        <span class="t-rel-top"><span class="t-ver"><i>v</i>${esc(ver)}</span>${i === firstRel ? '<span class="ref is-latest">Latest</span>' : ''}${refPills(rest, c.sha === head)}${plain && !hit ? '' : `<span class="t-text">${emojify(hit ? markQ(c.subject, q) : esc(c.subject))}</span>`}</span>
+        <span class="t-rel-meta mono">${r.n ? `<span>${r.n}${r.open ? '+' : ''} commit${r.n === 1 ? '' : 's'}</span>` : '<span>Tagged on its own</span>'}</span>
+      </span>
+      ${oneAuthor ? '' : `<span class="t-author">${esc(c.author)}</span>`}
+      <span class="t-when mono is-day" title="${dLong.format(new Date(c.date))}">${dayLabel(c.date)}</span>
+      <span class="t-sha mono">${c.sha.slice(0, 7)}</span>
+    </div>`;
+    }
     return `<div class="t-row ${newDay && i ? 'day-start' : ''} ${hit ? 'is-hit' : q ? 'is-dim' : ''} ${st.open === c.sha ? 'is-open' : ''} ${c.sha === head ? 'is-headrow' : ''}" data-row="${i}" data-sha="${c.sha}" style="--d:${motion ? Math.min(i * 8, 320) + 40 : 0}ms">
       <span class="t-subj">${refPills(c.refs, c.sha === head)}<span class="t-text">${emojify(hit ? markQ(c.subject, q) : esc(c.subject))}</span></span>
       ${oneAuthor ? '' : `<span class="t-author">${esc(c.author)}</span>`}
@@ -183,19 +240,8 @@ function draw(animate) {
     </div>`;
   }).join('');
 
-  const merges = commits.filter((c) => c.parents.length > 1).length;
-  const tagN = commits.filter((c) => c.refs.some((r) => r.startsWith('tag: '))).length;
-  const branchN = new Set(commits.flatMap((c) => c.refs.filter((r) => !r.startsWith('tag: ')).map((r) => r.replace(/^HEAD -> /, '')))).size;
-
   host.innerHTML = `${stashCard(st.branches)}
-    <div class="t-bar">
-      <div class="seg" role="radiogroup" aria-label="Branches">
-        <button data-scope="all" aria-selected="${st.all}">All branches</button>
-        <button data-scope="head" aria-selected="${!st.all}">This branch</button>
-      </div>
-      ${q ? `<span class="t-qbar mono">${hits.size ? `${hits.size} of ${total} commits match<button class="icon-btn sm" data-qjump="-1" title="Previous match" aria-label="Previous match">${icon('ArrowUp01', 14)}</button><button class="icon-btn sm" data-qjump="1" title="Next match" aria-label="Next match">${icon('ArrowDown01', 14)}</button>` : `No commits match “${esc(ctx.q.trim())}”${commits.length >= st.limit ? ` in the last ${total}` : ''}`}</span>` : ''}
-      <span class="mono muted" ${q ? 'hidden' : ''}>${[`${total} commits`, branchN > 1 && `${branchN} branches`, merges && `${merges} merges`, tagN && `${tagN} tags`].filter(Boolean).join(' · ')}</span>
-    </div>
+    ${q ? `<div class="t-bar">${`<span class="t-qbar mono">${hits.size ? `${hits.size} of ${total} commits match<button class="icon-btn sm" data-qjump="-1" title="Previous match" aria-label="Previous match">${icon('ArrowUp01', 14)}</button><button class="icon-btn sm" data-qjump="1" title="Next match" aria-label="Next match">${icon('ArrowDown01', 14)}</button>` : `No commits match “${esc(ctx.q.trim())}”${commits.length >= st.limit ? ` in the last ${total}` : ''}`}</span>`}</div>` : ''}
     <div class="t-wrap${oneAuthor ? ' is-solo' : ''}" style="--gw:${gw}px">
       <svg class="t-graph" width="${gw}" height="${H}" viewBox="0 0 ${gw} ${H}" aria-hidden="true">
         <g class="seps">${seps}</g><g class="edges">${paths}</g><g class="nodes">${nodes}</g>
@@ -250,10 +296,10 @@ function setHover(i) {
   st.hover = i;
   const wrap = host.querySelector('.t-wrap');
   if (!wrap) return;
-  if (i == null) { wrap.classList.remove('is-tracing'); return; }
+  if (i == null) { wrap.classList.remove('is-tracing'); wrap.querySelector('.node.at')?.classList.remove('at'); return; }
   const keep = lineage(i);
   wrap.classList.add('is-tracing');
-  for (const n of wrap.querySelectorAll('.node')) n.classList.toggle('on', keep.has(+n.dataset.row));
+  for (const n of wrap.querySelectorAll('.node')) { n.classList.toggle('on', keep.has(+n.dataset.row)); n.classList.toggle('at', +n.dataset.row === i); }
   for (const r of wrap.querySelectorAll('.t-row')) r.classList.toggle('on', keep.has(+r.dataset.row));
   for (const p of wrap.querySelectorAll('path.edge')) p.classList.toggle('on', keep.has(+p.dataset.from) && (p.dataset.to === '' || keep.has(+p.dataset.to)));
 }

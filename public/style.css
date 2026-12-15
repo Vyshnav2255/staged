@@ -2657,6 +2657,44 @@ body:has(.hx) .head-meta, body:has(.hx) .head-meta .home-date { font-family: "Ak
 .t-row.is-dim .t-text { opacity: .45; }
 .t-row.is-hit .t-text { background: none; }
 .t-row.is-current { background: color-mix(in srgb, var(--logo-1) 14%, transparent); }
+/* Tree look: the hover band runs the full width, under the graph too, so a row reads as one line. */
+.t-graph { position: relative; z-index: 1; pointer-events: none; }
+.t-row, .t-row.day-start { border-radius: 0; }
+.t-row:hover, .t-row.is-open { box-shadow: calc(var(--gw) * -1) 0 0 0 var(--hover); }
+.t-row.day-start:hover, .t-row.day-start.is-open { box-shadow: calc(var(--gw) * -1) 0 0 0 var(--hover), inset 0 1px 0 var(--line); }
+.t-row.is-current { box-shadow: calc(var(--gw) * -1) 0 0 0 color-mix(in srgb, var(--logo-1) 14%, transparent); }
+.t-sha { opacity: .7; transition: opacity var(--dur-quick) var(--ease-quick); }
+.t-row:hover .t-sha, .t-row.is-open .t-sha { opacity: 1; color: var(--ink-2); }
+/* Release timeline: a version tag is a milestone on the line: a tall row with the version set large,
+   a soft green band that fades out to the right, and how many commits went into it. */
+.t-row.is-release, .t-row.is-release.day-start { height: 68px; --band: color-mix(in srgb, var(--logo-2) 12%, transparent); background: linear-gradient(90deg, var(--band), transparent 62%); box-shadow: calc(var(--gw) * -1) 0 0 0 var(--band); transition: opacity .2s ease; }
+.t-row.is-release:hover, .t-row.is-release.is-open, .t-row.is-release.day-start:hover, .t-row.is-release.day-start.is-open { --band: color-mix(in srgb, var(--logo-2) 20%, transparent); background: linear-gradient(90deg, var(--band), var(--hover) 62%); box-shadow: calc(var(--gw) * -1) 0 0 0 var(--band); }
+.t-rel { flex-direction: column; align-items: flex-start; justify-content: center; gap: 5px; }
+.t-rel-top { display: flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; }
+.t-ver { flex: none; font-size: 21px; line-height: 24px; font-weight: 600; letter-spacing: -.025em; color: var(--ink); font-variant-numeric: tabular-nums; }
+.t-ver i { font-style: normal; font-weight: 400; color: var(--ink-2); margin-right: 1px; }
+.t-rel .t-text { color: var(--ink-2); }
+.t-rel-meta { display: flex; align-items: center; gap: 9px; font-size: 11px; line-height: 14px; color: var(--ink-2); }
+.ref.is-latest { border-color: transparent; background: var(--logo-1); color: #1c1917; }
+.t-row.is-dim .t-rel { opacity: .45; }
+/* No day dividers: they fell wherever a new day began, which read as random lines. The date at the
+   right of the first commit of each day already marks it. */
+.t-graph .seps { display: none; }
+.t-row.day-start:not(.is-release) { box-shadow: none; }
+.t-row.day-start:not(.is-release):hover, .t-row.day-start:not(.is-release).is-open { box-shadow: calc(var(--gw) * -1) 0 0 0 var(--hover); }
+.t-wrap.is-tracing .t-row.is-release:not(.on) { opacity: .4; }
+/* Finer drawing: 1px lines and 1px dot edges (was 2px), and the dot under the pointer grows a touch. */
+.t-graph path.edge { stroke-width: 1; stroke-linecap: butt; }
+.t-wrap.is-tracing path.edge.on { stroke-width: 1.5; }
+.t-graph .node { transition: opacity .2s ease, transform var(--dur-quick) var(--ease-quick); }
+.t-graph .node.at { transform: scale(1.35); }
+/* The branch switch grows in beside the tabs on Tree and folds away elsewhere, instead of popping. */
+#scopeSeg { flex: none; overflow: hidden; white-space: nowrap; max-width: 260px; transition: max-width var(--dur-smooth) var(--ease-smooth), margin var(--dur-smooth) var(--ease-smooth), opacity var(--dur-quick) var(--ease-quick) 60ms, visibility 0s; }
+#scopeSeg button { flex: none; }
+/* Folded away it keeps its padding (so the thumb inside stays measured right); the margin takes back that sliver and the gap. */
+#scopeSeg.is-off { max-width: 0; margin-left: -14px; opacity: 0; visibility: hidden; pointer-events: none; transition: max-width var(--dur-close) var(--ease-close), margin var(--dur-close) var(--ease-close), opacity var(--dur-exit) var(--ease-exit), visibility 0s linear var(--dur-close); }
+@media (prefers-reduced-motion: reduce) { #scopeSeg, #scopeSeg.is-off { transition: none; } }
+.t-bar { justify-content: flex-end; }
 
 /* Fluent Color emoji: pictures for the gitmoji set, sized to sit in the text line */
 img.fe { display: inline-block; width: 1.2em; height: 1.2em; vertical-align: -.24em; object-fit: contain; user-select: none; -webkit-user-drag: none; }
