@@ -2,6 +2,14 @@
 
 All notable changes to staged.
 
+## v1.3.2 · 15 Dec 2026
+
+### New
+- Updated pixel charge in ripple
+
+### Fixes
+- Fixed npm install missing safety.mjs
+
 ## v1.3.1 · 8 Dec 2026
 
 ### New
