@@ -10,6 +10,8 @@ import { execFile } from 'node:child_process';
 const NPM_NAME = 'staged-app';
 const npm = (args) => new Promise((res, rej) => execFile(process.platform === 'win32' ? 'npm.cmd' : 'npm', args, { shell: process.platform === 'win32', timeout: 5 * 60 * 1000 }, (e, out, err) => (e ? rej(new Error(String(err || e.message).trim().split('\n').pop())) : res(out))));
 
+// Changes each time the server starts, so the page can tell a restarted staged from the one it asked to update.
+const BOOT = String(Date.now());
 const EVERY = 6 * 60 * 60 * 1000; // look for a new release every 6 hours
 const semver = (t) => { const m = String(t).match(/^v?(\d+)\.(\d+)\.(\d+)$/); return m ? [+m[1], +m[2], +m[3]] : null; };
 const newer = (a, b) => { for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i] > b[i]; return false; };
@@ -32,6 +34,8 @@ const pkgVersion = () => { try { return JSON.parse(fs.readFileSync(path.join(dir
   const readTagNow = async () => { tagNow = (await git(dir, ['describe', '--tags', '--abbrev=0']).catch(() => '')).trim(); };
   let state = { current: versionNow(), latest: null, checkedAt: 0, error: '', busy: false };
   const isRepo = fs.existsSync(path.join(dir, '.git'));
+  // The version this copy is on, known right after starting without asking the network.
+  const ready = isRepo ? readTagNow().then(() => { state.current = versionNow(); }, () => {}) : Promise.resolve();
   const pkg = (() => { try { return JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')); } catch { return {}; } })();
   const viaNpm = !isRepo && pkg.name === NPM_NAME;
   const viaNpx = viaNpm && dir.split(path.sep).includes('_npx');
@@ -134,7 +138,7 @@ const pkgVersion = () => { try { return JSON.parse(fs.readFileSync(path.join(dir
         state.current = latest.version;
         state.latest = null;
         onUpdated?.({ from, to: state.current, changed: ['server.mjs'] });
-        return { from, to: state.current, changed: 1 };
+        return { from, to: state.current, changed: 1, restarts: !!process.send };
       } catch (e) {
         throw new Error(`npm couldn't update staged: ${e.message}. Run npm i -g ${NPM_NAME}@latest yourself.`);
       } finally { state.busy = false; }
@@ -148,7 +152,7 @@ const pkgVersion = () => { try { return JSON.parse(fs.readFileSync(path.join(dir
       state.current = versionNow();
       state.latest = null;
       onUpdated?.({ from, to: state.current, changed });
-      return { from, to: state.current, changed: changed.length };
+      return { from, to: state.current, changed: changed.length, restarts: !!process.send };
     } finally {
       state.busy = false;
     }
@@ -162,9 +166,10 @@ const pkgVersion = () => { try { return JSON.parse(fs.readFileSync(path.join(dir
     if (!url.pathname.startsWith('/api/update')) return false;
     try {
       if (url.pathname === '/api/update' && req.method === 'GET') {
-        await check(url.searchParams.has('now'));
+        // ?quick is the update screen asking "are you back, and on which version?": answer at once, never wait on the network.
+        if (url.searchParams.has('quick')) await ready; else await check(url.searchParams.has('now'));
         const why = state.latest ? await blocker(state.latest.tag) : '';
-        sendJson(res, 200, JSON.stringify({ current: state.current, latest: state.latest, blocked: why, offline: state.error === 'offline', canSelfUpdate: isRepo || (viaNpm && !viaNpx) }));
+        sendJson(res, 200, JSON.stringify({ boot: BOOT, current: state.current, latest: state.latest, blocked: why, offline: state.error === 'offline', canSelfUpdate: isRepo || (viaNpm && !viaNpx) }));
         return true;
       }
       if (url.pathname === '/api/update' && req.method === 'POST') {

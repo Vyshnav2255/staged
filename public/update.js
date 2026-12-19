@@ -102,20 +102,29 @@ function paint() {
   if (replaying) return showCard(replaying.to, replaying.sec.count, 'click to update', 'Not now');
   const l = info?.latest;
   const snoozed = l && store.get(KEY_LATER)?.version === l.version && Date.now() < store.get(KEY_LATER).until;
-  if (!l || snoozed) { card.hidden = true; return; }
+  if (!l || snoozed) return hideCard();
   showCard(l.version, sections(l).count, info.blocked ? 'see how to update' : 'click to update', 'Remind me tomorrow');
 }
 function showCard(version, n, sub, x) {
-  card.innerHTML = `<span class="upd-dot" aria-hidden="true"></span>
+  const html = `<span class="upd-dot" aria-hidden="true"></span>
     <span class="upd-text"><span><b>staged ${esc(version)}</b> is ready</span><span class="upd-sub mono">${n ? `${n} change${n > 1 ? 's' : ''} · ` : ''}${sub}</span></span>
     <button class="upd-x" data-upd-later title="${x}" aria-label="${x}">${icon('Cancel01', 13)}</button>`;
-  if (card.hidden) { card.hidden = false; card.classList.remove('is-in'); requestAnimationFrame(() => card.classList.add('is-in')); }
+  if (card.__html !== html) card.innerHTML = card.__html = html; // every hourly or on-focus check lands here: leave the same card (and a pointer on its ×) alone
+  clearTimeout(card.__hide);
+  // shown and given its end state in one frame it would have no start to move from, so the start is read first
+  if (card.hidden) { card.hidden = false; card.classList.remove('is-in'); void card.offsetWidth; }
+  card.classList.add('is-in');
 }
 
 function later() {
   store.set(KEY_LATER, { version: info.latest.version, until: Date.now() + DAY });
+  hideCard();
+}
+// The card always leaves the same way: a quick fade, then out of the layout.
+function hideCard() {
+  if (card.hidden) return;
   card.classList.remove('is-in');
-  setTimeout(() => (card.hidden = true), 200);
+  clearTimeout(card.__hide); card.__hide = setTimeout(() => (card.hidden = true), 200);
 }
 
 // The version you just moved to, in lime, for a day. Click it to read the notes again.
@@ -166,6 +175,12 @@ function velvet(d, o, b) {
   const i = b < STOPS[1] ? 0 : b < STOPS[2] ? 1 : 2, t = (b - STOPS[i]) / (STOPS[i + 1] - STOPS[i]), a = RAMP[i], c = RAMP[i + 1];
   d[o] = a[0] + (c[0] - a[0]) * t; d[o + 1] = a[1] + (c[1] - a[1]) * t; d[o + 2] = a[2] + (c[2] - a[2]) * t; d[o + 3] = 255;
 }
+// The same ramp as a table of ready pixels, for the cloth: one write per pixel instead of four.
+const VN = 16384, VEL = new Uint32Array(VN + 1);
+{ const b = new Uint8ClampedArray(VEL.buffer); for (let i = 0; i <= VN; i++) velvet(b, i * 4, i / VN); }
+// Sines for the folds, read from a table (a turn in 16384 steps, far finer than a pixel of cloth can show).
+const SN = 16384, SK = SN / (2 * Math.PI), SIN = new Float32Array(SN + 1);
+for (let i = 0; i <= SN; i++) SIN[i] = Math.sin(i / SK);
 // How lit a point of cloth is: light from the front left, darker down in the creases, and the soft
 // sheen velvet gets where a fold turns away from you.
 // Tables for the powers in here: they run for every pixel of cloth, every frame, and Math.pow is slow.
@@ -187,6 +202,7 @@ function curtain(cv, pel, onMeet) {
   { const x = grainC.getContext('2d'), im = x.createImageData(96, 96); for (let i = 0; i < 96; i++) { const v = Math.random(); for (let j = 0; j < 96; j++) { const o = (j * 96 + i) * 4, n = v * .55 + Math.random() * .45; im.data[o] = im.data[o + 1] = im.data[o + 2] = n > .5 ? 255 : 0; im.data[o + 3] = Math.abs(n - .5) * 40; } } x.putImageData(im, 0, 0); }
   const grain = g.createPattern(grainC, 'repeat');
   let W = 0, H = 0, F = 0, dpr = 1, raf = 0, last = 0, alive = true, hemZ = new Float32Array(0), hemB = new Float32Array(0);
+  let im = null, d32 = null, TW = 0, pelW = 0; // the cloth's pixels, kept between frames: a fresh buffer for each curtain, each frame, is megabytes of garbage a second
   const MAXR = 240, rowW = new Float32Array(MAXR); let ROWS = MAXR, skip = 0;
   let colN = 0, colW = -1, colSeen = -1, colU = new Float32Array(0), colL = colU, colD = colU, colK = colU, colA = colU, colB = colU, colC = colU, colC2 = colU, colE = colU, colE2 = colU; // per-column terms, shared by rows of the same width
   let top = 0, vt = 0, bot = 0, vb = 0, target = 0; // spread of the cloth: 0 off stage, BUNCH drawn back, 1 shut
@@ -222,22 +238,27 @@ function curtain(cv, pel, onMeet) {
   function size() {
     dpr = Math.min(2, devicePixelRatio || 1); W = innerWidth; H = Math.max(120, innerHeight - APRON); F = W / 2 + 26;
     cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
-    tex.width = Math.ceil((F + 4) * dpr); tex.height = MAXR; lay.width = Math.ceil((F + 4) * dpr); lay.height = cv.height;
-    hemZ = new Float32Array(tex.width); hemB = new Float32Array(tex.width);
-    colU = new Float32Array(tex.width); colL = new Float32Array(tex.width); colD = new Float32Array(tex.width); colK = new Float32Array(tex.width); colW = -1;
-    colA = new Float32Array(tex.width); colB = new Float32Array(tex.width); colC = new Float32Array(tex.width); colC2 = new Float32Array(tex.width); colE = new Float32Array(tex.width); colE2 = new Float32Array(tex.width);
-    pelmet(); kick();
+    const tw = Math.ceil((F + 4) * dpr); colW = -1;
+    lay.width = tw; lay.height = cv.height;
+    if (tw !== TW) { // a taller or shorter window keeps its tables; only a new width needs new ones
+      tex.width = TW = tw; tex.height = MAXR; im = tx.createImageData(tw, MAXR); d32 = new Uint32Array(im.data.buffer);
+      hemZ = new Float32Array(tw); hemB = new Float32Array(tw);
+      colU = new Float32Array(tw); colL = new Float32Array(tw); colD = new Float32Array(tw); colK = new Float32Array(tw);
+      colA = new Float32Array(tw); colB = new Float32Array(tw); colC = new Float32Array(tw); colC2 = new Float32Array(tw); colE = new Float32Array(tw); colE2 = new Float32Array(tw);
+    }
+    if (cv.width !== pelW) { pelW = cv.width; pelmet(); } // the pelmet only depends on the width
+    kick();
   }
   // One curtain into `lay`, hanging from the left. The cloth is worked out at one sample per pixel
   // across and ROWS down, then stretched: velvet is soft, and the nap goes on afterwards at full size.
   function cloth(s, sT, sB, now) {
     // one sample per device pixel across, so the creases stay sharp on a retina screen
-    const n = Math.min(Math.ceil(F) + 4, Math.ceil(Math.max(sT, sB) * F * (1 + (DRAPE[0] - 1) * tie)) + 5), nd = Math.min(tex.width, Math.ceil(n * dpr)), im = tx.createImageData(nd, ROWS), d = im.data;
+    const n = Math.min(Math.ceil(F) + 4, Math.ceil(Math.max(sT, sB) * F * (1 + (DRAPE[0] - 1) * tie)) + 5), nd = Math.min(tex.width, Math.ceil(n * dpr));
     const [p1, p2, p3] = PHASE[s], dir = s ? -1 : 1, air = target === 1 ? .3 * Math.sin(now / 2100 + s * 1.3) : 0;
     let hemN = 0, hemW = 1;
     for (let r = 0; r < ROWS; r++) {
       const v = (r + .5) / ROWS, sp = Math.max(0, sT + (sB - sT) * v ** 1.5) * (1 + (drape(v) - 1) * tie), w = rowW[r] = sp * F;
-      if (w < 1) continue;
+      if (w < 1) { d32.fill(0, r * TW, r * TW + nd); continue; }
       // gathered, the cloth stacks up toward the wing, so fewer of its folds are left facing you
       const gather = Math.min(1, Math.max(0, (1 - sp) / (1 - BUNCH))), seen = 1 - .5 * gather, A = (15 + 9 * gather) * Math.min(seen / Math.max(sp, .05), 5);
       const m2 = (.08 + .22 * v) * (1 - .7 * gather), m3 = .14 + .36 * v, norm = 1 + m2 + m3; // the loose folds grow down the drop
@@ -245,8 +266,19 @@ function curtain(cv, pel, onMeet) {
       const dy = v * H - handY, touch = Math.abs(push) > .002 ? push * Math.exp(-dy * dy / 64800) : 0; // within reach of the hand, the cloth gives
       if (w !== colW || seen !== colSeen || s !== colN) { // the terms that depend only on where across the cloth
         colW = w; colSeen = seen; colN = s;
-        for (let c = 0; c < end; c++) { const u = F - ((w - c / dpr) / w) * F * seen, q1 = u / 67 + p2, q2 = u / 27 + p3; colU[c] = u; colL[c] = .85 * Math.sin(q1) + .3 * Math.sin(q2); colD[c] = .85 * Math.cos(q1) / 67 + .3 * Math.cos(q2) / 27; colK[c] = Math.sin(u / 53 + p3);
-          colA[c] = Math.sin(u / 33 + p3); colB[c] = Math.cos(u / 33 + p3); colC[c] = Math.sin(u / 9.1 + p1); colC2[c] = Math.cos(u / 9.1 + p1); colE[c] = Math.sin(u / 5.3 + p3); colE2[c] = Math.cos(u / 5.3 + p3); }
+        // u runs evenly across the row, so each wave is stepped from the last column by a fixed turn
+        // (sin(a + t) = sin a cos t + cos a sin t) instead of asking for ten sines and cosines per column.
+        const u0 = F - F * seen, du = F * seen / (dpr * w);
+        let s1 = Math.sin(u0 / 67 + p2), k1 = Math.cos(u0 / 67 + p2), s2 = Math.sin(u0 / 27 + p3), k2 = Math.cos(u0 / 27 + p3), s3 = Math.sin(u0 / 53 + p3), k3 = Math.cos(u0 / 53 + p3);
+        let s4 = Math.sin(u0 / 33 + p3), k4 = Math.cos(u0 / 33 + p3), s5 = Math.sin(u0 / 9.1 + p1), k5 = Math.cos(u0 / 9.1 + p1), s6 = Math.sin(u0 / 5.3 + p3), k6 = Math.cos(u0 / 5.3 + p3);
+        const x1 = Math.sin(du / 67), y1 = Math.cos(du / 67), x2 = Math.sin(du / 27), y2 = Math.cos(du / 27), x3 = Math.sin(du / 53), y3 = Math.cos(du / 53);
+        const x4 = Math.sin(du / 33), y4 = Math.cos(du / 33), x5 = Math.sin(du / 9.1), y5 = Math.cos(du / 9.1), x6 = Math.sin(du / 5.3), y6 = Math.cos(du / 5.3);
+        for (let c = 0; c < end; c++) {
+          colU[c] = F - ((w - c / dpr) / w) * F * seen; colL[c] = .85 * s1 + .3 * s2; colD[c] = .85 * k1 / 67 + .3 * k2 / 27; colK[c] = s3;
+          colA[c] = s4; colB[c] = k4; colC[c] = s5; colC2[c] = k5; colE[c] = s6; colE2[c] = k6;
+          let t = s1 * y1 + k1 * x1; k1 = k1 * y1 - s1 * x1; s1 = t; t = s2 * y2 + k2 * x2; k2 = k2 * y2 - s2 * x2; s2 = t; t = s3 * y3 + k3 * x3; k3 = k3 * y3 - s3 * x3; s3 = t;
+          t = s4 * y4 + k4 * x4; k4 = k4 * y4 - s4 * x4; s4 = t; t = s5 * y5 + k5 * x5; k5 = k5 * y5 - s5 * x5; s5 = t; t = s6 * y6 + k6 * x6; k6 = k6 * y6 - s6 * x6; s6 = t;
+        }
       }
       const sd = Math.sin(drift), cd = Math.cos(drift), sv1 = Math.sin(v * 23), cv1 = Math.cos(v * 23), sv2 = Math.sin(-v * 17), cv2 = Math.cos(-v * 17); // per row; the column terms do the rest
       for (let c = 0; c < end; c++) {
@@ -256,18 +288,21 @@ function curtain(cv, pel, onMeet) {
         let give = 0; if (touch) { const dx = (s ? W - i : i) - handX; give = touch * Math.exp(-dx * dx / 26000); }
         const a1 = u / (2 * PIPE) + p1 + drift * .5 + loose * colL[c] + give * dir * 1.6, da1 = 1 / (2 * PIPE) + loose * colD[c];
         // organ-pipe folds: round toward you, pinched to a crease between
-        const s1 = Math.sin(a1), zr = Math.abs(s1) + .02, z1 = ZPOW[zr / 1.1 * LUT | 0], d1 = .72 * (z1 / zr) * Math.cos(a1) * (s1 < 0 ? -1 : 1) * da1;
-        const z = (z1 + m2 * (.5 + .5 * Math.sin(a2)) + m3 * (.5 + .5 * sa3)) / norm;
-        let b = lit(A * dir * (d1 + m2 * Math.cos(a2) / 12.6 + m3 * ca3 / 66), z) * (1 - .3 * Math.abs(give)); // pressed in, it falls into shade
+        // the fold's own sine sets where its crease falls, so that one is read between two entries
+        const f1 = a1 * SK, j1 = Math.floor(f1), e1 = j1 & 16383, i1 = f1 + .5 | 0, i2 = a2 * SK + .5 | 0;
+        const s1 = SIN[e1] + (SIN[e1 + 1] - SIN[e1]) * (f1 - j1), zr = Math.abs(s1) + .02, z1 = ZPOW[zr / 1.1 * LUT | 0], d1 = .72 * (z1 / zr) * SIN[(i1 + 4096) & 16383] * (s1 < 0 ? -1 : 1) * da1;
+        const z = (z1 + m2 * (.5 + .5 * SIN[i2 & 16383]) + m3 * (.5 + .5 * sa3)) / norm;
+        let b = lit(A * dir * (d1 + m2 * SIN[(i2 + 4096) & 16383] / 12.6 + m3 * ca3 / 66), z) * (1 - .3 * Math.abs(give)); // pressed in, it falls into shade
         if (zr < .11) { const k = 1 - ((zr - .02) / .09) ** 2; b *= 1 - .3 * k * k; } // a fine dark line deep in each crease
         b *= 1 + .07 * (colC[c] * cv1 + colC2[c] * sv1) * (colE[c] * cv2 + colE2[c] * sv2); // crushed pile, catching the light unevenly
         const e = w - i; if (e < 14) b *= e < 0 ? .36 : .36 + .046 * e; // the leading edge turns away from the light
-        velvet(d, (r * nd + c) * 4, b);
+        d32[r * TW + c] = VEL[(b < 0 ? 0 : b > 1 ? 1 : b) * VN + .5 | 0];
         if (hem) { hemZ[c] = z; hemB[c] = b > 1 ? 1 : b; }
       }
+      if (end < nd) d32.fill(0, r * TW + end, r * TW + nd); // nothing left over from the last frame past the cloth's edge
       if (hem) { hemN = Math.min(Math.ceil(end / dpr), Math.ceil(w)); hemW = w; }
     }
-    tx.putImageData(im, 0, 0);
+    tx.putImageData(im, 0, 0, 0, 0, nd, ROWS);
     const h = lay.height;
     lx.setTransform(1, 0, 0, 1, 0, 0); lx.globalCompositeOperation = 'source-over'; lx.globalAlpha = 1; lx.clearRect(0, 0, lay.width, h);
     lx.drawImage(tex, 0, 0, nd, ROWS, 0, 0, nd, h);
@@ -330,7 +365,7 @@ function curtain(cv, pel, onMeet) {
     g.fillStyle = sh; g.fillRect(0, ch - 60 * dpr, cw, 60 * dpr);
   }
   function frame(now) {
-    const dt = Math.min(.3, (now - last) / 1000 || .016), steps = Math.ceil(dt / .006); last = now;
+    const dt = Math.max(0, Math.min(.3, (now - last) / 1000 || .016)), steps = Math.ceil(dt / .006); last = now;
     for (let i = 0; i < steps; i++) { // the rail eases to its mark; the hem is a looser spring chasing the rail
       const h = dt / steps;
       vt += (21 * (target - top) - 9.2 * vt) * h; top += vt * h;
@@ -345,7 +380,11 @@ function curtain(cv, pel, onMeet) {
     const still = Math.abs(target - top) + Math.abs(vt) + Math.abs(top - bot) + Math.abs(vb) + Math.abs((top > .5 ? 0 : tied) - tie) + Math.abs(vtie) < .0012;
     raf = alive && !(still && target !== 1) ? requestAnimationFrame(frame) : 0; // shut, the air keeps moving it
   }
-  function kick() { if (alive && !raf) { last = performance.now(); raf = requestAnimationFrame(frame); } }
+  function kick() {
+    if (!alive || raf) return;
+    if (reducedMotion()) return paint(0); // still cloth: one picture, no loop (a resize used to start the sway)
+    last = performance.now(); raf = requestAnimationFrame(frame);
+  }
   function go(to, now) {
     target = to; tied = to === BUNCH ? 1 : to === 1 ? 0 : tied;
     if (now || reducedMotion()) { top = bot = to; tie = tied; vt = vb = vtie = 0; if (to === 1 && !met) { met = true; onMeet(); } if (reducedMotion()) { cancelAnimationFrame(raf); raf = 0; return paint(0); } }
@@ -374,6 +413,7 @@ function marquee(el) {
   plate.prepend(box); el.classList.add('is-marquee');
   let list = [], at = 0, failed = false;
   const lay = () => {
+    if (!box.isConnected) return removeEventListener('resize', lay); // the stage has gone
     const w = box.offsetWidth - 18, h = box.offsetHeight - 18, gap = 22, nx = Math.max(2, Math.round(w / gap)), ny = Math.max(2, Math.round(h / gap)), pts = [];
     for (let i = 0; i < nx; i++) pts.push([i / nx * w, 0]);
     for (let i = 0; i < ny; i++) pts.push([w, i / ny * h]);
@@ -404,7 +444,7 @@ function openStage({ shut = false, instant = false, bare = false, held = null } 
   if (shut) cur.shut(true);
   requestAnimationFrame(() => { el.classList.remove('is-instant'); el.classList.add('is-in'); });
   el.addEventListener('pointermove', (e) => cur.poke(e.clientX, e.clientY));
-  followSpot(el, held?.querySelector('.upv-spot'));
+  const lean = followSpot(el, held?.querySelector('.upv-spot'));
   // Mockup: a marquee of bulbs round "Intermission" that chases while it works and lights up a third per step.
   const bulbs = document.documentElement.hasAttribute('data-upv-marquee') ? marquee(el) : null;
   // While the stage is up it owns the keyboard, so nothing underneath reacts.
@@ -425,7 +465,7 @@ function openStage({ shut = false, instant = false, bare = false, held = null } 
     el,
     busy(on) { el.classList.toggle('is-busy', on); },
     // the curtains sweep in from the sides and meet
-    shut() { void el.offsetWidth; el.classList.add('is-shut'); cur.shut(); sfxCurtainShut(); setTimeout(() => el.classList.add('is-met'), 1600); }, // in case frames were held back
+    shut() { void el.offsetWidth; el.classList.add('is-shut'); cur.shut(); lean?.(); sfxCurtainShut(); setTimeout(() => el.classList.add('is-met'), 1600); }, // in case frames were held back
     note(text) { const n = el.querySelector('.upv-safe'); if (n && n.textContent !== text) n.textContent = text; },
     say(text, n) { el.querySelector('.upv-say').textContent = text; if (n) { el.dataset.step = n; sfxTick(n - 1); } bulbs?.step(n); },
     fail(msg) {
@@ -445,7 +485,7 @@ function openStage({ shut = false, instant = false, bare = false, held = null } 
       el.querySelector('.upv-apron').innerHTML = `<button class="upv-hint mono" data-upv-close><kbd aria-hidden="true">${icon('ArrowMoveDownLeft', 12)}</kbd>to continue</button>`;
       void el.offsetWidth;
       el.classList.remove('is-shut'); el.classList.add('is-open', 'is-met'); // the programme always has its wall behind it
-      cur.open();
+      cur.open(); lean?.();
       sfxCurtainOpen();
       (el.querySelector('[data-upv-close]') || el).focus({ preventScroll: true });
       onKey = (e) => { if (e.key === 'Escape' || (e.key === 'Enter' && !e.target.closest('a'))) { e.preventDefault(); api.close(); } };
@@ -468,19 +508,24 @@ function openStage({ shut = false, instant = false, bare = false, held = null } 
 function followSpot(el, from) {
   if (reducedMotion()) return;
   const spot = el.querySelector('.upv-spot');
-  let ox = parseFloat(from?.style.marginLeft) || 0, oy = parseFloat(from?.style.marginTop) || 0; // after the reload it carries on from where it was
-  let mx = innerWidth / 2 + ox / .22, my = innerHeight * .44 + oy / .16, last = performance.now();
-  spot.style.marginLeft = ox.toFixed(1) + 'px'; spot.style.marginTop = oy.toFixed(1) + 'px';
-  el.addEventListener('pointermove', (e) => { mx = e.clientX; my = e.clientY; });
+  // after the reload it carries on from where it was (a staged from before this kept the lean in the margins)
+  let ox = parseFloat(from?.style.getPropertyValue('--sx')) || parseFloat(from?.style.marginLeft) || 0, oy = parseFloat(from?.style.getPropertyValue('--sy')) || parseFloat(from?.style.marginTop) || 0;
+  let mx = innerWidth / 2 + ox / .22, my = innerHeight * .44 + oy / .16, last = 0, raf = 0;
+  // The lean rides on `translate`, so the light slides as a layer; margins would lay it out and repaint it every frame.
+  const put = () => { spot.style.setProperty('--sx', ox.toFixed(1) + 'px'); spot.style.setProperty('--sy', oy.toFixed(1) + 'px'); };
   const tick = (now) => {
+    raf = 0;
     if (!el.isConnected) return;
-    const dt = Math.min(.05, (now - last) / 1000), on = el.classList.contains('is-shut') && !el.classList.contains('is-open'); last = now;
+    const dt = Math.max(0, Math.min(.05, (now - last) / 1000)), on = el.classList.contains('is-shut') && !el.classList.contains('is-open'); last = now;
     const tx = on ? (mx - innerWidth / 2) * .22 : 0, ty = on ? (my - innerHeight * .44) * .16 : 0;
     ox += (tx - ox) * Math.min(1, dt * 2.4); oy += (ty - oy) * Math.min(1, dt * 2.4);
-    spot.style.marginLeft = ox.toFixed(1) + 'px'; spot.style.marginTop = oy.toFixed(1) + 'px';
-    requestAnimationFrame(tick);
+    if (Math.abs(tx - ox) + Math.abs(ty - oy) < .06) { ox = tx; oy = ty; put(); return; } // there: rest until the pointer or the curtain moves again
+    put(); raf = requestAnimationFrame(tick);
   };
-  requestAnimationFrame(tick);
+  const wake = () => { if (!raf && el.isConnected) { last = performance.now(); raf = requestAnimationFrame(tick); } };
+  el.addEventListener('pointermove', (e) => { mx = e.clientX; my = e.clientY; wake(); });
+  put(); wake();
+  return wake;
 }
 
 // One line per change: the lead of a note, or its first clause, without the full stop.
