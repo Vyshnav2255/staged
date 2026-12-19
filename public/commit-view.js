@@ -125,7 +125,7 @@ function remember() {
   clearTimeout(planT);
   const repo = cs.repo;
   planT = setTimeout(() => {
-    plans[repo] = { at: Date.now(), groups: cs.groups.map(({ id, title, why, type, scope, emoji, emojiSuggestions, conventional, gitmoji, body, files, hunks, edited, editedFormat, emojiPicked, source, aiDone, confidence, review }) => ({ id, title, why, type, scope, emoji, emojiSuggestions, conventional, gitmoji, body, files, hunks, edited, editedFormat, emojiPicked, source, aiDone, confidence, review })), off: [...cs.off] };
+    plans[repo] = { at: Date.now(), groups: cs.groups.map(({ id, title, why, type, scope, emoji, emojiSuggestions, conventional, gitmoji, body, files, hunks, edited, editedFormat, emojiPicked, source, aiDone, confidence, review }) => ({ id, title, why, type, scope, emoji, emojiSuggestions, conventional, gitmoji, body, files, hunks, edited, editedFormat, emojiPicked, source, aiDone, confidence, review })), off: [...cs.off], hunksOff: Object.fromEntries([...cs.hunksOff].map(([k, v]) => [k, [...v]])) };
     // Keep the 30 most recent repos.
     for (const k of Object.keys(plans).sort((a, b) => plans[b].at - plans[a].at).slice(30)) delete plans[k];
     try { localStorage.setItem(PLANS, JSON.stringify(plans)); } catch {}
@@ -136,6 +136,8 @@ function restore(repo, files) {
   if (!p?.groups?.length) return false;
   cs.groups = p.groups.map((g) => ({ ...g, files: [...g.files], hunks: g.hunks ? JSON.parse(JSON.stringify(g.hunks)) : undefined }));
   cs.off = new Set(p.off || []);
+  // unticked chunks come back too (ids are content hashes, so they still match; mergeFiles drops any that changed)
+  cs.hunksOff = new Map(Object.entries(p.hunksOff || {}).map(([k, v]) => [k, new Set(v)]));
   mergeFiles(files);
   return cs.groups.length > 0;
 }
@@ -218,7 +220,7 @@ async function loadChanges(repo, { keep, hold } = {}) {
   const ready = early && early.data ? early : null;
   cs.repo = repo;
   cs.loading = !same || !cs.data;
-  if (!same) { cs.data = null; cs.groups = []; cs.off.clear(); cs.open.clear(); cs.bodyOpen.clear(); cs.hunksOff.clear(); cs.hunkOpen.clear(); cs.panel = { mode: null, order: [], state: new Map(), pushed: null, fresh: null }; cs.banner = null; cs.error = ''; }
+  if (!same) { paintedNode = null; cs.data = null; cs.groups = []; cs.off.clear(); cs.open.clear(); cs.bodyOpen.clear(); cs.hunksOff.clear(); cs.hunkOpen.clear(); cs.panel = { mode: null, order: [], state: new Map(), pushed: null, fresh: null }; cs.banner = null; cs.error = ''; }
   if (!ready && (!hold || cs.loading)) draw();
   try {
     const data = ready ? ready.data : early ? await early.p.then(() => { if (early.err) throw early.err; return early.data; }) : await api(`/api/changes?repo=${encodeURIComponent(repo)}`);
