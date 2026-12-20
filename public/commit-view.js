@@ -323,7 +323,7 @@ function fileRow(p, g) {
   const hOpen = cs.hunkOpen.has(key);
   const warn = (f.warnings || []);
   const moved = cs.justMoved === p + '|' + g.id;
-  return `<div class="cm-file ${on ? '' : 'is-off'} ${moved ? 'is-moved' : ''}" data-row="${esc(p)}" data-g="${esc(g.id)}">
+  return `<div class="cm-file ${on ? '' : 'is-off'} ${moved ? 'is-moved' : ''}" data-k="f:${esc(p)}" data-row="${esc(p)}" data-g="${esc(g.id)}">
     <button class="cm-grip" data-moveopen="${esc(p)}" data-g="${esc(g.id)}" aria-haspopup="menu" title="Drag to another commit, or click to pick one" aria-label="Move ${esc(base)} to another commit"><i></i></button>
     <label class="cm-check" title="${on ? 'Leave out of this commit' : 'Include in this commit'}"><input type="checkbox" data-file="${esc(p)}" data-g="${esc(g.id)}" ${on ? 'checked' : ''}><span></span></label>
     <span class="cm-status s-${f.status}" title="${STATUS[f.status] || f.status}${f.untracked ? ' (new file)' : ''}">${f.status}</span>
@@ -336,8 +336,8 @@ function fileRow(p, g) {
     ${cs.groups.length > 1 ? `<button class="cm-move" data-moveopen="${esc(p)}" data-g="${esc(g.id)}" aria-haspopup="menu" title="Move to another commit" aria-label="Move ${esc(base)} to another commit">${icon('FolderMoveTo', 14)}</button>` : ''}
     <button class="cm-discard" data-discard="${esc(p)}" data-g="${esc(g.id)}" title="Discard ${split ? 'these chunks of' : 'changes to'} ${esc(base)}" aria-label="Discard changes to ${esc(base)}">${icon('Delete02', 14)}</button>
   </div>
-  ${hOpen && hk.length ? fresh(chunkView(f, offH, g), key) : ''}
-  ${open && !hOpen ? fresh(diffView(v), key) : ''}`;
+  ${hOpen && hk.length ? keyed(fresh(chunkView(f, offH, g), key), 'h:' + p) : ''}
+  ${open && !hOpen ? keyed(fresh(diffView(v), key), 'd:' + p) : ''}`;
 }
 
 // Diffs and chunk pickers open and close with their real height, so the cards below glide instead of jumping.
@@ -349,37 +349,50 @@ function boxFrames(el, open) {
   const none = { height: '0px', paddingTop: '0px', paddingBottom: '0px', marginTop: '0px', marginBottom: '0px', opacity: 0, transform: 'translateY(-4px)' };
   return { frames: open ? [none, full] : [full, none], ms: Math.round(Math.min(open ? 420 : 300, (open ? 240 : 170) + el.offsetHeight * 0.12)) };
 }
-function unfold(el) {
-  if (!el || calm()) return;
-  const { frames, ms } = boxFrames(el, true);
-  el.style.overflow = 'hidden';
-  el.animate(frames, { duration: ms, easing: EASE }).finished.then(() => { el.style.overflow = ''; }, () => {});
-}
-async function fold(el) {
-  if (!el || calm()) return;
-  const { frames, ms } = boxFrames(el, false);
-  el.style.overflow = 'hidden';
-  await el.animate(frames, { duration: ms, easing: EASE, fill: 'forwards' }).finished.catch(() => {});
-}
+// Opening and closing can be caught: a second click while a panel is still moving sends it the other
+// way on a new spring from exactly where it is, instead of waiting for it to finish or jumping.
+const folds = new Map(); // key -> { el, anim, open }
+const FOLD = ['height', 'paddingTop', 'paddingBottom', 'marginTop', 'marginBottom', 'opacity', 'transform'];
 async function togglePanel(set, p, btn) {
-  const next = btn.closest('.cm-file')?.nextElementSibling;
-  if (set.has(p)) {
-    await fold(next?.matches('.cm-diff, .cm-chunks') ? next : null);
-    set.delete(p); draw(); return;
+  const key = (set === cs.open ? 'd' : 'h') + p;
+  const live = folds.get(key);
+  if (live) {
+    const c = getComputedStyle(live.el), now = Object.fromEntries(FOLD.map((k) => [k, c[k]]));
+    live.open = !live.open; btn.setAttribute('aria-expanded', live.open);
+    live.anim.cancel();
+    const { frames, ms } = boxFrames(live.el, live.open);
+    live.anim = live.el.animate([now, frames[1]], { duration: ms, easing: EASE, fill: 'both' });
+    return;
   }
-  set.add(p); cs.justOpened = p; draw(); cs.justOpened = null;
-  unfold(host.querySelector('.cm-diff.is-new, .cm-chunks.is-new'));
+  let el = null, open = !set.has(p);
+  if (open) { set.add(p); cs.justOpened = p; draw(); cs.justOpened = null; el = host.querySelector('.cm-diff.is-new, .cm-chunks.is-new'); }
+  else { const next = btn.closest('.cm-file')?.nextElementSibling; el = next?.matches('.cm-diff, .cm-chunks') ? next : null; }
+  if (el && !calm()) {
+    const { frames, ms } = boxFrames(el, open);
+    el.style.overflow = 'hidden';
+    const rec = { el, open, anim: el.animate(frames, { duration: ms, easing: EASE, fill: 'both' }) };
+    folds.set(key, rec);
+    if (!open) btn.setAttribute('aria-expanded', 'false');
+    for (let a; a !== rec.anim;) { a = rec.anim; await a.finished.catch(() => {}); } // a caught one carries on with its new animation
+    folds.delete(key);
+    open = rec.open;
+    if (open) { rec.anim.cancel(); el.style.overflow = ''; } // open: back to its own height
+  }
+  if (open) { if (!set.has(p)) { set.add(p); draw(); } return; }
+  set.delete(p); draw();
 }
 
 // The panel you just opened slides in; the ones already open stay still on redraws.
 const fresh = (html, p) => (cs.justOpened === p ? html.replace(/class="(cm-chunks|cm-diff)/, 'class="$1 is-new') : html);
+// Names the panel for patch(), so a redraw keeps the one that is open (its scroll, its animation) instead of making it again.
+const keyed = (html, k) => html.replace('<div class="', () => `<div data-k="${esc(k)}" class="`);
 
 function chunkView(f, offH, g) {
   const own = new Set(ownedHunks(g, f.path).map((h) => h.id));
   return `<div class="cm-chunks">${f.hunks.map((h, i) => {
     if (!own.has(h.id)) return '';
     const on = !offH.has(h.id);
-    return `<div class="cm-chunk ${on ? '' : 'is-off'}">
+    return `<div class="cm-chunk ${on ? '' : 'is-off'}" data-k="${esc(h.id)}">
       <label class="cm-chunk-head"><span class="cm-check"><input type="checkbox" data-hunk="${esc(f.path)}" data-g="${esc(g.id)}" data-hid="${h.id}" ${on ? 'checked' : ''}><span></span></span>
         <span class="mono">Chunk ${i + 1}</span><span class="mono muted">${esc(h.head.replace(/^@@[^@]*@@\s?/, '') || 'line ' + (h.head.match(/\+(\d+)/) || [])[1])}</span>
         <span class="lines mono"><span class="a">+${h.add}</span> <span class="d">−${h.del}</span></span>
@@ -502,7 +515,7 @@ function card(g, i) {
   const long = subj.length > 72;
   // The description is optional, so it stays tucked away until asked for.
   const bodyOpen = cs.bodyOpen.has(g.id), hasBody = !!(g.body || '').trim();
-  return `<section class="cm-card" data-drop="${esc(g.id)}" data-group="${esc(g.id)}">
+  return `<section class="cm-card" data-k="c:${esc(g.id)}" data-drop="${esc(g.id)}" data-group="${esc(g.id)}">
     <header class="cm-head">
       <div class="cm-subject ${long ? 'is-long' : ''} ${cs.format === 'gitmoji' || cs.format === 'both' ? 'has-emoji' : ''}">
         ${cs.format === 'gitmoji' || cs.format === 'both' ? `<button class="cm-emoji" data-emoji="${esc(g.id)}" title="Pick a gitmoji">${emo(g.emoji || '✨')}</button>` : ''}
@@ -546,7 +559,7 @@ function draw() {
   const add = d.files.reduce((s, f) => s + f.add, 0), del = d.files.reduce((s, f) => s + f.del, 0);
   if (cs.banner && !cs.banner.t) cs.banner.t = Date.now();
   const settled = cs.banner && Date.now() - cs.banner.t > 1700 ? 'is-settled' : '';
-  const banner = cs.banner ? `<div class="cm-banner ${cs.banner.error ? 'is-error' : ''} ${cs.banner.kind ? 'is-' + cs.banner.kind : ''} ${settled}">
+  const banner = cs.banner ? `<div data-k="b${cs.banner.t}" class="cm-banner ${cs.banner.error ? 'is-error' : ''} ${cs.banner.kind ? 'is-' + cs.banner.kind : ''} ${settled}">
       <span>${cs.banner.html}</span>
       ${cs.banner.undoDiscard && d.canUndoDiscard ? `<button class="text-btn bordered" data-undodiscard>${icon('Undo02', 14)}Bring back</button>` : ''}
       <button class="text-btn" data-dismiss aria-label="Dismiss">${icon('Cancel01', 14)}</button>
@@ -556,7 +569,7 @@ function draw() {
   recheckSafe();
   // The Commit tab's badge: how many commits are ready, once they are sorted.
   if (!total) {
-    paintHost(banner + (outgoing().length ? `<div class="empty cm-done cm-art">${ART_LOADED}<h3>Everything is in the cart</h3><p>Nothing left to commit. Hold to push when you're ready.</p></div>` : `<div class="empty cm-art">${ART_EMPTY}<h3>Your cart is empty</h3><p>${esc(ctx.repo)} is clean on ${esc(d.branch)}. Commits you make wait in the cart until you push.</p></div>`));
+    paintHost(banner + (outgoing().length ? `<div class="empty cm-done cm-art">${ART_LOADED}<h3>Everything is in the cart</h3><p>Nothing left to commit. Hold to push when you're ready.</p></div>` : `<div class="empty cm-art">${ART_EMPTY}<h3>Your cart is empty</h3><p>${esc(ctx.repo)} is clean on ${esc(d.branch)}. Commits you make wait in the cart until you push.</p></div>`), true);
     return;
   }
 
@@ -576,19 +589,98 @@ function draw() {
 }
 
 // Redraws that would change nothing leave the page alone, so animations in flight keep going.
-// The banner's animations pick up from where they were if it does get redrawn.
+// A redraw that does change something patches the page in place (patch, below) instead of replacing
+// it: what stayed the same stays the same element. So the caret and focus stay where you are typing,
+// an open diff keeps its scroll, hover states don't blink off and on under the pointer, and tick,
+// entrance and FLIP animations that are running carry on instead of starting over.
+// A node is the same one when its tag, its data-k (or, without one, its first class) match.
+// data-re on a new node asks for a fresh element (to replay an entrance); el.__gone marks an element
+// that an exit animation has already folded away, which is never used again.
+const keyOf = (n) => (n.nodeType === 1 ? n.getAttribute('data-k') : null);
+const sameNode = (o, n) => o.nodeType === n.nodeType && o.nodeName === n.nodeName
+  && (o.nodeType !== 1 || (!o.__gone && !n.hasAttribute('data-re') && keyOf(o) === keyOf(n) && (o.classList[0] || '') === (n.classList[0] || '')));
+function patchNode(o, n) {
+  if (o.nodeType !== 1) { if (o.nodeValue !== n.nodeValue) o.nodeValue = n.nodeValue; return; }
+  const html = o.namespaceURI === 'http://www.w3.org/1999/xhtml';
+  // icons and diff bodies are big and rarely change: one native compare instead of walking them
+  if ((!html || o.classList.contains('cm-dv')) && o.isEqualNode(n)) return;
+  // inline styles belong to whoever set them (a running fold, the banner's clock) unless the markup has its own
+  for (const a of n.attributes) if (o.getAttribute(a.name) !== a.value) o.setAttribute(a.name, a.value);
+  for (let i = o.attributes.length - 1; i >= 0; i--) { const name = o.attributes[i].name; if (name !== 'style' && !n.hasAttribute(name)) o.removeAttribute(name); }
+  if (html && (o.nodeName === 'INPUT' || o.nodeName === 'TEXTAREA')) {
+    if (o.type === 'checkbox' || o.type === 'radio') { const on = n.hasAttribute('checked'); if (o.checked !== on) o.checked = on; }
+    else if (o.value !== n.value) {
+      // what you typed is already what the markup says, so this only runs when the message itself changed (Reset, a new style)
+      const at = o === document.activeElement ? [o.selectionStart, o.selectionEnd, o.selectionDirection] : null;
+      o.value = n.value;
+      if (at) try { o.setSelectionRange(...at); } catch {}
+    }
+    return;
+  }
+  patchKids(o, n);
+}
+function patchKids(from, to) {
+  let o = from.firstChild, olds = null, news = null;
+  for (let n = to.firstChild, next; n; n = next) {
+    next = n.nextSibling;
+    const k = keyOf(n);
+    let hit = null;
+    if (k != null) {
+      if (!olds) { olds = new Map(); for (let c = o; c; c = c.nextSibling) { const ck = keyOf(c); if (ck != null && !c.__gone && !olds.has(ck)) olds.set(ck, c); } }
+      hit = olds.get(k) || null;
+      if (hit && (hit.parentNode !== from || !sameNode(hit, n))) hit = null;
+      if (hit) olds.delete(k);
+    } else if (n.nodeType !== 1) {
+      if (o && o.nodeType === n.nodeType) hit = o; // text only pairs with the text right here: looking ahead for it would throw away the elements in between
+    } else {
+      for (let c = o; c; c = c.nextSibling) if (keyOf(c) == null && sameNode(c, n)) { hit = c; break; }
+    }
+    if (!hit) { from.insertBefore(n, o); continue; }
+    // Whatever sits before it and isn't coming back goes now, so the one we keep doesn't have to move
+    // (a move would restart its animations and drop focus inside it).
+    while (o && o !== hit) {
+      const ok = keyOf(o);
+      if (ok != null && !o.__gone) {
+        if (!news) { news = new Set(); for (let c = n; c; c = c.nextSibling) { const ck = keyOf(c); if (ck != null) news.add(ck); } }
+        if (news.has(ok) && (!olds || olds.get(ok) === o)) break; // still wanted further down
+      }
+      const dead = o; o = o.nextSibling; dead.remove();
+    }
+    if (o === hit) o = o.nextSibling; else from.insertBefore(hit, o);
+    patchNode(hit, n);
+  }
+  while (o) { const dead = o; o = o.nextSibling; dead.remove(); }
+}
+function patch(root, html) {
+  const t = document.createElement('template'); t.innerHTML = html;
+  const act = document.activeElement, own = act && act !== document.body && root.contains(act);
+  const sel = own && act.selectionStart != null ? [act.selectionStart, act.selectionEnd, act.selectionDirection] : null;
+  patchKids(root, t.content);
+  // a card that changed places took its focused field with it: hand the focus back
+  if (own && act.isConnected && document.activeElement !== act) { act.focus({ preventScroll: true }); if (sel) try { act.setSelectionRange(...sel); } catch {} }
+}
+
 let painted = '', paintedNode = null;
-function paintHost(html) {
+// renew: draw from scratch (empty states, whose art plays as it arrives).
+function paintHost(html, renew = false) {
   if (html !== painted || !paintedNode || host.firstElementChild !== paintedNode) {
     // When cards swap order (one just became safe and rose), they glide there (FLIP) instead of jumping.
-    const was = new Map([...host.querySelectorAll('.cm-card[data-group]')].map((el) => [el.dataset.group, el.getBoundingClientRect().top]));
-    host.innerHTML = html; painted = html; paintedNode = host.firstElementChild;
+    // The same after a file moved from one card to another: the cards below slide to make room.
+    const ours = !!paintedNode && host.firstElementChild === paintedNode;
+    const was = new Map(ours ? [...host.querySelectorAll('.cm-card[data-group]')].map((el) => [el.dataset.group, el.getBoundingClientRect().top]) : []);
+    if (ours && !renew) patch(host, html); else host.innerHTML = html;
+    painted = html; paintedNode = host.firstElementChild;
     const now = [...host.querySelectorAll('.cm-card[data-group]')];
-    const moved = now.map((el) => el.dataset.group).filter((id) => was.has(id)).join() !== [...was.keys()].filter((id) => now.some((el) => el.dataset.group === id)).join();
-    if (moved && !calm()) for (const el of now) {
-      const top = was.get(el.dataset.group);
-      const dy = top == null ? 0 : top - el.getBoundingClientRect().top;
-      if (Math.abs(dy) > 1) el.animate([{ transform: `translateY(${dy}px)` }, { transform: 'none' }], { duration: MS.smooth, easing: M_EASE.smooth });
+    const moved = cs.flip || now.map((el) => el.dataset.group).filter((id) => was.has(id)).join() !== [...was.keys()].filter((id) => now.some((el) => el.dataset.group === id)).join();
+    cs.flip = false;
+    if (moved && was.size && !calm()) {
+      // read every card's new place first, then start the animations: one layout, not one per card
+      const tops = now.map((el) => el.getBoundingClientRect().top);
+      now.forEach((el, i) => {
+        const top = was.get(el.dataset.group);
+        const dy = top == null ? 0 : top - tops[i];
+        if (Math.abs(dy) > 1) el.animate([{ transform: `translateY(${dy}px)` }, { transform: 'none' }], { duration: MS.smooth, easing: M_EASE.smooth });
+      });
     }
   }
   for (const id of unlocked) {
@@ -626,6 +718,7 @@ async function regroup() {
 }
 
 async function discard(what, el) {
+  if (el) el.__gone = true; // folded away: the next redraw makes a new one rather than reusing it
   await discardOut(el);
   return run('discard', async () => {
     const r = await api(`/api/changes/discard?repo=${encodeURIComponent(cs.repo)}`, what);
@@ -883,7 +976,7 @@ function paintPanel(animate = false) {
     // The panel is your cart: commits drop in as you make them, and pushing is checking out.
     const bump = n > (P.lastN ?? n) ? ' is-bump' : '';
     P.lastN = n;
-    title = `Cart<span class="cmp-count${bump}">${n}</span>`;
+    title = `Cart<span class="cmp-count${bump}"${bump ? ' data-re' : ''}>${n}</span>`;
     sub = remote ? `${branch} → ${upstream}` : `${branch} · no remote yet`;
     const tf = out.reduce((s, c) => s + (c.files || 0), 0), ta = out.reduce((s, c) => s + (c.add || 0), 0), td = out.reduce((s, c) => s + (c.del || 0), 0);
     // A commit that needs something you haven't committed gets that file as a ghost row just above it,
@@ -963,9 +1056,12 @@ function paintPanel(animate = false) {
     ${foot ? `<footer class="cmp-foot">${foot}</footer>` : ''}`;
   // Nothing changed (several refreshes land after a commit): leave the DOM alone so running animations finish.
   if (!animate && !switched && html === panelEl.__html) return;
+  // Same kind of list as before: patch it in place, so the list keeps its scroll, an open "Why?" and
+  // the row under the pointer stay as they are. A different one (or the panel arriving) is drawn whole.
+  const inPlace = !animate && !switched && !sheet && !!panelEl.firstElementChild;
   panelEl.__html = html;
   panelEl.classList.toggle('is-sheet', !!sheet);
-  panelEl.innerHTML = html;
+  if (inPlace) patch(panelEl, html); else panelEl.innerHTML = html;
   if (P.fresh && P.freshShown === P.fresh) panelEl.querySelector('.cmp-item.is-fresh')?.classList.add('is-settled');
   if ((animate || switched) && P.fresh) P.freshShown = P.fresh; // it came in with the panel itself
   P.prog = prog;
@@ -1328,7 +1424,9 @@ function onClick(e) {
       let land = null;
       return run(g.id, async () => {
         // after run's first redraw, so the card being closed is the one on screen
-        land = commitFold(host.querySelector(`[data-group="${CSS.escape(g.id)}"]`));
+        const cardEl = host.querySelector(`[data-group="${CSS.escape(g.id)}"]`);
+        if (cardEl) cardEl.__gone = true; // folded away: if it has files left, the redraw makes it again
+        land = commitFold(cardEl);
         const [r] = await Promise.all([commitGroup(g).then(handIn), land.ready]);
         if (!g.files.length) cs.groups = cs.groups.filter((x) => x !== g); // gone for good: don't draw it again before the reload
         closedRepos.delete(cs.repo); cs.panel.fresh = r.sha; cs.panel.made = true;
@@ -1345,7 +1443,9 @@ function onClick(e) {
       let land = null;
       return run(g.id, async () => {
         // after run's first redraw, so the card being closed is the one on screen
-        land = commitFold(host.querySelector(`[data-group="${CSS.escape(g.id)}"]`));
+        const cardEl = host.querySelector(`[data-group="${CSS.escape(g.id)}"]`);
+        if (cardEl) cardEl.__gone = true; // folded away: if it has files left, the redraw makes it again
+        land = commitFold(cardEl);
         const [r] = await Promise.all([commitGroup(g).then(handIn), land.ready]);
         if (!g.files.length) cs.groups = cs.groups.filter((x) => x !== g); // gone for good: don't draw it again before the reload
         closedRepos.delete(cs.repo); cs.panel.fresh = r.sha; cs.panel.made = true;
@@ -1413,7 +1513,9 @@ function moveFile(p, fromId, to) {
   cs.groups = cs.groups.filter((g) => g.files.length);
   renameReshaped([from.id, dest.id]);
   cs.justMoved = p + '|' + dest.id; clearTimeout(cs.movedT); cs.movedT = setTimeout(() => { cs.justMoved = null; }, 1200);
+  cs.flip = true; // the cards under the two that changed height glide to their new places
   draw();
+  cs.flip = false;
   // remember this correction for next time
   fetch(`/api/changes/learn?repo=${encodeURIComponent(cs.repo)}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-changes': '1' }, body: JSON.stringify({ file: p, from: from.files, to: learnTo }) }).catch(() => {});
   toast('Moved. It will remember this next time.');
