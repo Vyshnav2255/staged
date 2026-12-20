@@ -1130,8 +1130,7 @@ button:focus-visible, select:focus-visible, a:focus-visible { outline: 2px solid
 
 /* Commit side panel: docked on the right, the page stays usable beside it. */
 .cmp { position: fixed; z-index: 30; top: 0; right: 0; bottom: 0; width: 360px; display: flex; flex-direction: column; background: var(--surface); border-left: .5px solid var(--line-strong); }
-.cmp.is-leaving { pointer-events: none; animation: cmp-out .42s cubic-bezier(.32, .72, 0, 1) forwards; }
-@keyframes cmp-out { to { transform: translateX(100%); } }
+.cmp.is-leaving { pointer-events: none; } /* the slide out runs from paintPanel (commit-view.js), from wherever the panel is */
 .cmp-list { list-style: none; margin: 0; padding: 10px; flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 2px; }
 .cmp-item { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 9px 10px; border-radius: 10px; }
 .cmp-item[draggable="true"] { grid-template-columns: 14px 20px minmax(0, 1fr) auto; cursor: grab; }

@@ -690,7 +690,7 @@ function paintHost(html, renew = false) {
   unlocked.clear();
   for (const id of renamed) {
     const input = host.querySelector(`.cm-card[data-group="${CSS.escape(id)}"] .cm-subject input`);
-    if (input && !calm() && document.activeElement !== input) input.animate([{ opacity: 0, transform: 'translateY(4px)', filter: 'blur(2px)' }, { opacity: 1, transform: 'none', filter: 'none' }], { duration: 250, easing: 'cubic-bezier(.22, 1, .36, 1)' });
+    if (input && !calm() && document.activeElement !== input) input.animate([{ opacity: 0, transform: 'translateY(4px)', filter: 'blur(2px)' }, { opacity: 1, transform: 'none', filter: 'none' }], { duration: MS.quick, easing: M_EASE.quick });
   }
   renamed.clear();
   const b = host.querySelector('.cm-banner');
@@ -870,6 +870,10 @@ async function refreshOutgoing() {
 // (FLIP), so a new commit pushes the others down instead of the list blinking.
 const SLIDE = M_EASE.smooth;
 let lastMode = '';
+// The cart on its way out. Opening it again while it is still sliding catches that same panel and
+// brings it back from where it is, rather than a second one sliding in over the first.
+let leaving = null;
+const slideX = (el) => new DOMMatrixReadOnly(getComputedStyle(el).transform).m41;
 function landTarget() {
   const dot = panelEl?.querySelector('.cmp-item .cmp-dot');
   if (!dot) return null;
@@ -888,9 +892,26 @@ function paintPanel(animate = false) {
     if (panelEl && !panelEl.classList.contains('is-leaving')) {
       const el = panelEl; panelEl = null;
       if (calm()) el.remove();
-      else { el.classList.add('is-leaving'); setTimeout(() => el.remove(), 440); }
+      else {
+        // Out on the close curve (shorter than the way in, the same pair the page settles on), starting
+        // from wherever the panel is: closed while it was still sliding in, it turns round mid-way.
+        const x = slideX(el);
+        for (const a of el.getAnimations()) if (a.id === 'cmp-slide') a.cancel();
+        el.classList.add('is-leaving');
+        const out = el.animate([{ transform: `translateX(${x}px)` }, { transform: 'translateX(100%)' }], { duration: MS.close, easing: M_EASE.close, fill: 'forwards', id: 'cmp-slide' });
+        leaving = { el, out };
+        out.finished.then(() => { if (leaving?.el === el) leaving = null; el.remove(); }, () => {});
+      }
     }
     return;
+  }
+  // The panel only slides in when it arrives. Asked to open while it is already there (Add all with the
+  // cart showing), it used to jump off the edge and slide back in; now just its rows change.
+  let from = null, arrives = !panelEl;
+  if (!panelEl && leaving) {
+    panelEl = leaving.el; from = slideX(panelEl); leaving.out.cancel(); leaving = null;
+    panelEl.classList.remove('is-leaving'); panelEl.__html = null;
+    animate = true;
   }
   if (!panelEl) {
     panelEl = document.createElement('aside');
@@ -935,6 +956,9 @@ function paintPanel(animate = false) {
   lastMode = mode;
   // A printing receipt must not be redrawn halfway through, so later repaints leave it alone.
   if (mode === 'sheet' && prevMode === 'sheet' && panelEl.dataset.rcpt === curSheet().id) return;
+  // Nor the cart while its push button is being held: a refresh landing mid-hold would swap the button
+  // out from under the finger and the charge with it. It is painted when the hold ends.
+  if (charge && !animate && !switched) { charge.stale = true; return; }
   const before = new Map();
   if (!animate) for (const li of panelEl.querySelectorAll('.cmp-item[data-k]')) before.set(li.dataset.k, li.getBoundingClientRect().top);
   const prevProg = P.prog ?? 0;
@@ -1071,7 +1095,7 @@ function paintPanel(animate = false) {
   const bar = panelEl.querySelector('.cmp-prog');
   if (bar) { bar.style.transform = `scaleX(${prog})`; if (!calm()) bar.animate([{ transform: `scaleX(${prevProg})` }, { transform: `scaleX(${prog})` }], { duration: MS.smooth, easing: SLIDE }); }
   if (!calm()) {
-    if (animate) panelEl.animate([{ transform: 'translateX(100%)' }, { transform: 'none' }], { duration: MS.smooth, easing: SLIDE });
+    if (animate && arrives) panelEl.animate([{ transform: from == null ? 'translateX(100%)' : `translateX(${from}px)` }, { transform: 'none' }], { duration: MS.smooth, easing: SLIDE, id: 'cmp-slide' });
     let n = 0;
     // A commit just made (hand over): its row opens a slot at the top, pushing the rows below down,
     // and slides out of the cart's left edge as the card slides off toward it. A thin green mark
@@ -1080,23 +1104,25 @@ function paintPanel(animate = false) {
     const fresh = !animate && !switched && P.freshShown !== P.fresh ? panelEl.querySelector('.cmp-item.is-fresh') : null;
     if (fresh) {
       P.freshShown = P.fresh;
-      const h = fresh.offsetHeight;
+      // measure first, then start: reading the row's place after its height began to animate laid the panel out twice
+      const h = fresh.offsetHeight, top = fresh.getBoundingClientRect().top - panelEl.getBoundingClientRect().top;
       fresh.style.overflow = 'hidden';
       fresh.animate([{ height: '0px', paddingTop: '0px', paddingBottom: '0px', marginTop: '0px', marginBottom: '0px' }, { height: h + 'px' }], { duration: MS.smooth, easing: SLIDE, fill: 'backwards' }).finished.then(() => { fresh.style.overflow = ''; }, () => {});
       fresh.animate([{ opacity: 0, transform: 'translateX(-44px)' }, { opacity: 1, transform: 'none' }], { duration: MS.smooth, delay: 40, easing: SLIDE, fill: 'backwards' });
       const slot = document.createElement('i');
       slot.className = 'cmp-slot';
-      const top = fresh.getBoundingClientRect().top - panelEl.getBoundingClientRect().top;
       Object.assign(slot.style, { top: top + 6 + 'px', height: Math.max(12, h - 12) + 'px' });
       panelEl.append(slot);
       slot.animate([{ opacity: 0, transform: 'scaleY(.3)' }, { opacity: 1, transform: 'none', offset: .35 }, { opacity: 0, transform: 'none' }], { duration: 420, easing: 'ease-out', fill: 'both' }).finished.then(() => slot.remove(), () => slot.remove());
       setTimeout(sfxLand, 120);
     }
-    for (const li of panelEl.querySelectorAll('.cmp-item')) {
-      if (fresh) break;
+    // read every row's new place first, then start the animations
+    const lis = fresh ? [] : [...panelEl.querySelectorAll('.cmp-item')];
+    const tops = before.size ? lis.map((li) => (before.has(li.dataset.k) ? li.getBoundingClientRect().top : 0)) : [];
+    for (const [i, li] of lis.entries()) {
       const was = before.get(li.dataset.k);
       if (was != null) {
-        const dy = was - li.getBoundingClientRect().top;
+        const dy = was - tops[i];
         if (Math.abs(dy) > 1) li.animate([{ transform: `translateY(${dy}px)` }, { transform: 'none' }], { duration: MS.smooth, easing: SLIDE });
       } else if ((animate || switched) && !li.classList.contains('is-fresh')) {
         li.animate([{ opacity: 0, transform: 'translateX(18px)' }, { opacity: 1, transform: 'none' }], { duration: MS.smooth, delay: (animate ? 120 : 30) + n++ * 35, easing: SLIDE, fill: 'backwards' });
@@ -1120,7 +1146,7 @@ function onPanelDrag(e) {
   }
   else if (e.type === 'dragover') { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; for (const x of panelEl.querySelectorAll('.cmp-item')) x.classList.toggle('is-over', x === li && +x.dataset.i !== dragI); }
   else if (e.type === 'drop') { e.preventDefault(); if (!li || dragI == null) return; const [g] = P.order.splice(dragI, 1); P.order.splice(+li.dataset.i, 0, g); dragI = null; paintPanel(); }
-  else { dragI = null; paintPanel(); }
+  else { dragI = null; for (const x of panelEl.querySelectorAll('.is-drag, .is-over')) x.classList.remove('is-drag', 'is-over'); paintPanel(); } // let go outside the list: nothing changed, so nothing is redrawn and the marks are lifted by hand
 }
 function onPanelClick(e) {
   const P = cs.panel, t = (q) => e.target.closest(q);
@@ -1257,11 +1283,13 @@ function startCharge(btn, x = null) {
   const early = () => finish(false);
   const finish = (go) => {
     if (charge?.finish !== finish) return;
+    const stale = charge.stale;
     charge = null;
     timers.forEach(clearTimeout);
     removeEventListener('pointerup', early); removeEventListener('pointercancel', early); btn.removeEventListener('pointerleave', early); removeEventListener('blur', early);
     btn.classList.remove('is-ready'); panelEl?.classList.remove('is-charging');
     if (go) { px?.done(); return pushNow(btn); }
+    if (stale) setTimeout(paintPanel, MS.close); // what was held back, once the charge has drained
     px?.drain(MS.close);
     btn.classList.remove('is-charging');
     for (const li of rows) li.classList.remove('is-armed');
@@ -1349,6 +1377,8 @@ function printReceipt() {
 function tearReceipt() {
   const P = cs.panel, which = curSheet();
   const paper = panelEl?.querySelector('.rcpt');
+  if (!which || which.tearing) return; // a second click while it tears doesn't tear it again
+  which.tearing = true;
   const end = () => {
     if (curSheet() !== which) return;
     if (which === stmt) stmt = null; else { P.pushed = null; if (which?.practice) demo = null; }
@@ -1544,6 +1574,7 @@ function openMoveMenu(btn) {
   Object.assign(moveMenu.style, { width: w + 'px', left: Math.max(12, Math.min(r.right - w, innerWidth - w - 12)) + 'px' });
   const below = r.bottom + 6 + moveMenu.offsetHeight < innerHeight;
   moveMenu.style.top = (below ? r.bottom + 6 : Math.max(12, r.top - 6 - moveMenu.offsetHeight)) + 'px';
+  if (!below) moveMenu.style.transformOrigin = 'bottom center'; // it grows from the button it belongs to
   moveMenu.addEventListener('click', (e) => { const b = e.target.closest('[data-moveto]'); if (!b) return; closeMoveMenu(); moveFile(p, g?.id, b.dataset.moveto); });
   addEventListener('pointerdown', outsideMove, true); addEventListener('keydown', keyMove, true);
   moveMenu.querySelector('button')?.focus();
@@ -1564,6 +1595,7 @@ function openMoreMenu(btn) {
   Object.assign(moveMenu.style, { width: w + 'px', left: Math.max(12, Math.min(r.right - w, innerWidth - w - 12)) + 'px' });
   const below = r.bottom + 6 + moveMenu.offsetHeight < innerHeight;
   moveMenu.style.top = (below ? r.bottom + 6 : Math.max(12, r.top - 6 - moveMenu.offsetHeight)) + 'px';
+  if (!below) moveMenu.style.transformOrigin = 'bottom center'; // it grows from the button it belongs to
   moveMenu.addEventListener('click', (e) => {
     const b = e.target.closest('[data-act]'); if (!b) return;
     closeMoveMenu();
@@ -1590,6 +1622,23 @@ function dragStart(e) {
   if (!handle) return;
   const row = handle.closest('.cm-file'); if (!row || !host.contains(row)) return;
   const sx = e.clientX, sy = e.clientY;
+  // The card follows the pointer with `translate` (the compositor moves it; left/top would lay the page
+  // out on every move) and never needs hiding to see what's under it: it has pointer-events: none.
+  const aim = () => {
+    const d = drag;
+    d.ghost.style.translate = `${d.x - d.x0}px ${d.y - d.y0}px`;
+    let tgt = document.elementFromPoint(d.x, d.y)?.closest('[data-drop]'); if (tgt && tgt.dataset.drop === d.from) tgt = null;
+    if (tgt !== d.over) { d.over?.classList.remove('is-over'); tgt?.classList.add('is-over'); d.over = tgt; d.ghost.classList.toggle('is-armed', !!tgt); }
+  };
+  // Near the top or bottom edge the page keeps moving for as long as the pointer rests there, one step a frame.
+  const edge = 60;
+  const creep = () => {
+    if (!drag) return;
+    const dir = drag.y < edge ? -1 : drag.y > innerHeight - edge ? 1 : 0;
+    if (!dir) { drag.raf = 0; return; }
+    scrollBy(0, dir * 12); aim();
+    drag.raf = requestAnimationFrame(creep);
+  };
   const move = (ev) => {
     if (!drag) {
       if (Math.hypot(ev.clientX - sx, ev.clientY - sy) < 5) return;
@@ -1602,24 +1651,21 @@ function dragStart(e) {
       const dx = Math.min(Math.max(sx - r.left, 16), 240);
       Object.assign(ghost.style, { left: ev.clientX - dx + 'px', top: ev.clientY - 20 + 'px' });
       document.body.appendChild(ghost);
-      drag = { p: row.dataset.row, from: row.dataset.g, row, ghost, dx, dy: 20, over: null };
+      drag = { p: row.dataset.row, from: row.dataset.g, row, ghost, x0: ev.clientX, y0: ev.clientY, x: ev.clientX, y: ev.clientY, over: null, raf: 0 };
       row.classList.add('is-lifted'); host.classList.add('is-dragging'); document.body.classList.add('is-grabbing');
       row.closest('.cm-card')?.classList.add('is-source');
       if (!calm()) ghost.animate([{ transform: 'scale(.96)', opacity: 0 }, { transform: 'scale(1.03) rotate(-1.5deg)', opacity: 1 }], { duration: MS.quick, easing: EASE_Q, fill: 'forwards' });
       else ghost.style.transform = 'none';
     }
-    drag.ghost.style.left = ev.clientX - drag.dx + 'px'; drag.ghost.style.top = ev.clientY - drag.dy + 'px';
-    drag.ghost.hidden = true; const under = document.elementFromPoint(ev.clientX, ev.clientY); drag.ghost.hidden = false;
-    let tgt = under?.closest('[data-drop]'); if (tgt && tgt.dataset.drop === drag.from) tgt = null;
-    if (tgt !== drag.over) { drag.over?.classList.remove('is-over'); tgt?.classList.add('is-over'); drag.over = tgt; drag.ghost.classList.toggle('is-armed', !!tgt); }
-    // Keep the page moving when dragging near the top or bottom edge.
-    const edge = 60;
-    if (ev.clientY < edge) scrollBy(0, -12); else if (ev.clientY > innerHeight - edge) scrollBy(0, 12);
+    drag.x = ev.clientX; drag.y = ev.clientY;
+    aim();
+    if (!drag.raf && (ev.clientY < edge || ev.clientY > innerHeight - edge)) drag.raf = requestAnimationFrame(creep);
   };
   const up = () => {
     removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', up);
     if (!drag) return; // a plain click: the grip opens the move menu, the name opens the diff
     const d = drag; drag = null;
+    cancelAnimationFrame(d.raf);
     // The click that ends a drag shouldn't also open the diff or the move menu.
     const swallow = (ce) => { ce.stopPropagation(); ce.preventDefault(); };
     addEventListener('click', swallow, { capture: true, once: true });
