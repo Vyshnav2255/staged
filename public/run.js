@@ -2,9 +2,9 @@
 // "Serve site"); a dev server's page opens by itself once it says where it is. Opens as a side
 // panel from the Run button in the repo header, or from ⌘K.
 import { icon } from './icons.js';
-import { esc, modal, toast, api, ago as since } from './ui.js';
+import { esc, modal, toast, api, ago as since, reducedMotion } from './ui.js';
 import { sfxApproved, sfxDrain, sfxClunk, warmHum, sfxError, sfxKey, sfxOpen, sfxCopy } from './sfx.js';
-import { leave } from './motion.js';
+import { leave, MS, EASE } from './motion.js';
 import { ART_NO_COMMANDS } from './empty-art.js';
 
 const cache = new Map(); // repo -> { commands, jobs }
@@ -122,6 +122,79 @@ export function openRun(repo) {
   const box = () => m.el.querySelector('[data-rn]');
   const byId = (sel, id) => [...box().querySelectorAll(sel)].filter((n) => n.dataset.id === id);
   const stamp = () => box().querySelectorAll('[data-rn-up]').forEach((n) => { n.textContent = clock(+n.dataset.rnUp); });
+  // ---- writing the panel: only the pieces that changed ----
+  // While a command runs its output grows every second. Rebuilding the whole panel for that dropped the
+  // hover and the tooltip on the keys, a text selection in the output, and restarted every light. So each
+  // top-level piece (the deck, an output screen, the list, each row in it, the add button) is kept unless
+  // its own text changed, and an output screen that only got longer just gets the new lines.
+  const keyOf = (el) => el.__key ??= (el.matches('.rn-deck, .rn-row') ? 'c:' + el.dataset.id : el.matches('.rn-logwrap') ? 'l:' + el.querySelector('[data-rn-pre]')?.dataset.id : el.className);
+  const liveFrom = (n) => { while (n && n.dataset.leaving) n = n.nextElementSibling; return n; };
+  const mark = (root) => { for (const el of root.children) { el.__h = el.outerHTML; if (el.matches('.rn-list')) mark(el); const cp = el.matches('.rn-logwrap') && el.querySelector('.rn-copy'); if (cp) cp.__h = cp.outerHTML; } };
+  // An output screen opens by growing from nothing (or from where one that was closing had got to) and closes by folding away.
+  const fold = (el, from, to, ms, ease) => {
+    el.style.overflow = 'hidden';
+    const an = el.animate([from, to], { duration: ms, easing: ease });
+    return an.finished.then(() => { el.style.overflow = ''; }, () => {});
+  };
+  const flat = (h = 0, o = 0) => ({ height: h + 'px', marginTop: '0px', marginBottom: '0px', opacity: o });
+  const shapeOf = (el) => { const cs = getComputedStyle(el); return { height: el.getBoundingClientRect().height + 'px', marginTop: cs.marginTop, marginBottom: cs.marginBottom, opacity: cs.opacity }; };
+  const logIn = (el, from) => { if (!reducedMotion()) fold(el, from || flat(), shapeOf(el), MS.smooth, EASE.smooth); };
+  const logOut = (el) => {
+    if (reducedMotion() || !el.matches('.rn-logwrap')) return el.remove();
+    const from = shapeOf(el);
+    el.dataset.leaving = '1'; el.style.pointerEvents = 'none'; el.setAttribute('aria-hidden', 'true');
+    for (const n of el.querySelectorAll('[data-rn-pre], [data-rn-copy]')) { n.removeAttribute('data-rn-pre'); n.removeAttribute('data-rn-copy'); }
+    fold(el, from, flat(), MS.close, EASE.close).then(() => el.remove());
+  };
+  // Same command's output, longer: add the new lines to the screen that's there.
+  const grown = (w0, w1) => {
+    const p0 = w0.querySelector('[data-rn-pre]'), p1 = w1.querySelector('[data-rn-pre]');
+    if (!p0 || !p1) return false;
+    const a = [...p0.querySelectorAll('.rn-ln')], b = [...p1.querySelectorAll('.rn-ln')];
+    if (!a.length || a[0].classList.contains('is-none') || b.length < a.length) return false;
+    for (let i = 0; i < a.length - 1; i++) if (a[i].textContent !== b[i].textContent) return false; // the start was cut or rewritten
+    const last = a.length - 1;
+    if (a[last].textContent !== b[last].textContent || a[last].className.replace(' is-new', '') !== b[last].className) a[last].replaceWith(b[last]);
+    const caret0 = p0.querySelector('.rn-caret'), caret1 = p1.querySelector('.rn-caret');
+    const more = b.slice(a.length);
+    if (more.length) { if (caret0) caret0.before(...more); else p0.append(...more); }
+    if (caret0 && !caret1) caret0.remove();
+    if (!caret0 && caret1) { caret1.style.setProperty('--rn-sync', `${-Math.round(performance.now())}ms`); p0.append(caret1); }
+    const c0 = w0.querySelector('.rn-copy'), c1 = w1.querySelector('.rn-copy');
+    if (c1 && (!c0 || c0.__h !== c1.__h)) { if (c0) c0.replaceWith(c1); else w0.append(c1); } else if (c0 && !c1) c0.remove();
+    return true;
+  };
+  const merge = (parent, next, sync, first) => {
+    const olds = [...parent.children], live = new Map(), going = new Map();
+    for (const el of olds) (el.dataset.leaving ? going : live).set(keyOf(el), el);
+    let cur = liveFrom(parent.firstElementChild);
+    for (const el of next) {
+      const key = keyOf(el), same = live.get(key);
+      let use = el;
+      if (same && same.__h === el.__h) use = same;
+      else if (same && el.matches('.rn-list')) { merge(same, [...el.children], sync, first); same.__h = el.__h; use = same; }
+      else if (same && el.matches('.rn-logwrap') && grown(same, el)) { same.__h = el.__h; use = same; }
+      else el.style.setProperty('--rn-sync', sync); // a new piece: its lights fall in step with the ones already going
+      if (use === cur) { cur = liveFrom(cur.nextElementSibling); continue; }
+      if (use === el && same && same === cur) { cur = liveFrom(cur.nextElementSibling); same.replaceWith(el); continue; }
+      parent.insertBefore(use, cur);
+      if (use === el && !same && !first && el.matches('.rn-logwrap')) {
+        // opened again while it was still closing: carry on from where it had got to
+        const was = going.get(key), from = was ? shapeOf(was) : null;
+        if (was) { going.delete(key); was.remove(); }
+        logIn(el, from);
+      }
+    }
+    for (let n = cur; n;) { const nx = liveFrom(n.nextElementSibling); logOut(n); n = nx; }
+  };
+  const put = (html) => {
+    const sync = `${-Math.round(performance.now())}ms`;
+    const t = document.createElement('template'); t.innerHTML = html; mark(t.content);
+    let inn = box().querySelector(':scope > .rn-in');
+    const first = !inn || !!inn.querySelector(':scope > .rn-sk');
+    if (!inn) { box().innerHTML = `<div class="rn-in" style="--rn-sync:${sync}"></div>`; inn = box().firstElementChild; }
+    merge(inn, [...t.content.children], sync, first);
+  };
   const paint = () => {
     const pre = box().querySelector('[data-rn-pre]'), top = pre?.scrollTop;
     if (pre) stuck = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 8;
@@ -135,10 +208,11 @@ export function openRun(repo) {
     // The clocks tick on their own; --rn-sync keeps looping animations in step across rebuilds.
     if (html !== shown) {
       shown = html;
-      box().innerHTML = `<div class="rn-in" style="--rn-sync:${-Math.round(performance.now())}ms">${html}</div>`;
+      put(html);
       const p = box().querySelector('[data-rn-pre]');
       if (p) {
         const had = seen.get(p.dataset.id);
+        for (const n of p.querySelectorAll('.rn-ln.is-new')) n.classList.remove('is-new'); // last time's lines have landed
         if (had != null) [...p.querySelectorAll('.rn-ln')].slice(had).forEach((n) => n.classList.add('is-new'));
         p.scrollTop = stuck ? p.scrollHeight : top || 0;
       }
