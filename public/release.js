@@ -2,7 +2,21 @@
 import { icon } from './icons.js';
 import { emojify } from './fluent.js';
 import { mdView } from './md.js';
-import { esc, compact, api, toast, copy, modal, dLong, dShort, dMonth, TYPES, TYPE_LABEL, hostOf } from './ui.js';
+import { esc, compact, api, toast, copy, modal, dLong, dShort, dMonth, TYPES, TYPE_LABEL, hostOf, reducedMotion } from './ui.js';
+import { MS, EASE } from './motion.js';
+
+// A line that turns up once its panel is already showing (it had to be asked for) grows in, so what's
+// under it is moved down instead of jumping. In a wrapping flex row the gap above it opens along with it.
+function growIn(el) {
+  el.hidden = false;
+  if (reducedMotion() || !el.isConnected) return;
+  const cs = getComputedStyle(el), h = el.getBoundingClientRect().height;
+  const gap = parseFloat(getComputedStyle(el.parentElement).rowGap) || 0;
+  el.style.overflow = 'hidden';
+  const done = () => { el.style.overflow = ''; };
+  el.animate([{ height: '0px', paddingTop: '0px', paddingBottom: '0px', marginTop: -gap + 'px', marginBottom: '0px', opacity: 0 },
+    { height: h + 'px', paddingTop: cs.paddingTop, paddingBottom: cs.paddingBottom, marginTop: cs.marginTop, marginBottom: cs.marginBottom, opacity: 1 }], { duration: MS.smooth, easing: EASE.smooth }).finished.then(done, done);
+}
 
 const NOTES_LABEL = { feature: 'New', ui: 'Design', fix: 'Fixes', perf: 'Performance', refactor: 'Maintenance', other: 'Other' };
 
@@ -74,22 +88,31 @@ export function releasePanel(repo) {
       <button class="text-btn bordered" data-changelog>${icon('FileExport', 14)}Changelog</button>
       <button class="btn-primary" data-release ${unreleased.length ? '' : 'disabled'}>${icon('Rocket01', 14)}New release</button>
     </div>
-    <div class="rel-pending" data-rel-pending hidden></div>
+    <div class="rel-pending" data-rel-pending${pendingSeen.get(repo.name) ? '' : ' hidden'}>${pendingSeen.get(repo.name) || ''}</div>
   </section>`;
 }
 // A tag made here that never reached the remote gets a "Publish" line, so a half-finished release can be finished in one click.
+// The Overview is redrawn on every refresh, and each time the line had to be asked for again: it popped in
+// a moment after the panel, pushing the list down. What was last heard per repo is kept, so a redraw has
+// the line in place from the start; it only grows in the first time, and goes if the tag has been published since.
+const pendingSeen = new Map();
 let pendingAsk = '';
 export async function paintPending(repo) {
   if (!repo?.remote || pendingAsk === repo.name) return;
   pendingAsk = repo.name;
   const info = await api(`/api/x/release-info?repo=${encodeURIComponent(repo.name)}`).catch(() => null);
   pendingAsk = '';
+  if (!info) return;
   const el = document.querySelector('[data-rel-pending]');
-  const tag = info?.pending?.[0] || info?.noRelease?.[0];
-  if (!el || !tag) return;
+  const tag = info.pending?.[0] || info.noRelease?.[0];
   const said = info.pending?.[0] ? `is tagged here but isn't on ${esc(hostOf(repo).name)} yet` : `is on ${esc(hostOf(repo).name)} but has no release yet`;
-  el.innerHTML = `<span><b>${esc(tag)}</b> ${said}.</span><button class="text-btn bordered" data-publish="${esc(tag)}">${icon('Rocket01', 14)}Publish ${esc(tag)}</button>`;
-  el.hidden = false;
+  const html = tag ? `<span><b>${esc(tag)}</b> ${said}.</span><button class="text-btn bordered" data-publish="${esc(tag)}">${icon('Rocket01', 14)}Publish ${esc(tag)}</button>` : '';
+  const was = pendingSeen.get(repo.name) || '';
+  pendingSeen.set(repo.name, html);
+  if (!el || (html === was && el.hidden === !html)) return;
+  if (!html) { el.hidden = true; el.innerHTML = ''; return; }
+  el.innerHTML = html;
+  if (el.hidden) growIn(el);
 }
 
 export function openRelease(repo, onDone, existing = '') {
@@ -118,7 +141,7 @@ export function openRelease(repo, onDone, existing = '') {
     if (!el.isConnected || !info) return;
     const row = el.querySelector('[data-bumprow]');
     if (info.pkg && !existing) {
-      row.hidden = false;
+      growIn(row);
       const say = () => { el.querySelector('[data-bumptext]').textContent = `Update package.json from ${info.pkg} to ${ver() || '…'}, and commit it`; };
       say(); el.querySelector('[data-ver]').addEventListener('input', say);
     }
