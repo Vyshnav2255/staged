@@ -238,14 +238,25 @@ function tickUp() {
 function runningNow() {
   const jobs = runningAll();
   if (!jobs.length) return '';
-  const card = (j) => `<div class="hv-card hv-run" data-job="${esc(j.repo + '|' + j.id)}">
-      <div class="hv-card-h"><span class="hv-live" aria-hidden="true"></span><button class="hv-wname" data-run-repo="${esc(j.repo)}" title="Open ${esc(j.repo)}'s commands">${esc(j.repo)}</button><span class="hv-wage mono" data-up="${j.at}"></span></div>
-      <div class="hv-run-what"><b>${esc(j.label)}${j.external ? ' <small class="muted" title="Started outside staged: in a Terminal, or before staged restarted">· outside staged</small>' : ''}</b><code class="mono" title="${esc(j.cmd)}">${esc(j.cmd)}</code></div>
-      <div class="hv-card-f">
-        ${j.url ? `<button class="text-btn bordered sm" data-run-open="${esc(j.repo)}" data-id="${esc(j.id)}" title="Open ${esc(j.url)}">${icon('LinkSquare02', 13)}${esc(j.url.replace(/^https?:\/\//, '').replace(/\/$/, ''))}</button>` : `<span class="muted hv-boot">${j.kind === 'serve' ? 'Starting…' : 'Running…'}</span>`}
-        <button class="text-btn sm hv-stop" data-run-stop="${esc(j.repo)}" data-id="${esc(j.id)}" title="Stop ${esc(j.label)}">${icon('Stop', 12)}Stop</button>
+  // Each one is a mini mixtape, the small sibling of the Run panel's deck: the label names the repo and
+  // the command, the reels turn while it runs (fast while it starts), the counter says how long it's been up.
+  const card = (j) => {
+    const addr = j.url ? j.url.replace(/^https?:\/\//, '').replace(/\/$/, '') : '', boot = !j.url && j.kind === 'serve';
+    return `<div class="hv-run mx is-${boot ? 'boot' : 'live'}" data-job="${esc(j.repo + '|' + j.id)}">
+      <div class="mx-tape">
+        <div class="mx-label">
+          <div class="mx-row"><button class="mx-name" data-run-repo="${esc(j.repo)}" title="Open ${esc(j.repo)}'s commands">${esc(j.repo)}</button><span class="mx-what"${j.external ? ' title="Started outside staged: in a Terminal, or before staged restarted"' : ''}>${esc(j.label)}${j.external ? ' · outside staged' : ''}</span></div>
+          <code class="mx-cmd mono" title="${esc(j.cmd)}">${esc(j.cmd)}</code>
+          ${addr ? `<button class="mx-addr mono" data-run-open="${esc(j.repo)}" data-id="${esc(j.id)}" title="Open ${esc(j.url)}">${esc(addr)}${icon('LinkSquare02', 12)}</button>` : `<span class="mx-addr is-quiet">${boot ? 'Starting…' : 'Running…'}</span>`}
+        </div>
+        <div class="mx-deck">
+          <button class="mx-key" ${addr ? `data-run-open="${esc(j.repo)}" data-id="${esc(j.id)}" title="Open ${esc(addr)}"` : 'disabled title="Opens once it serves a page"'} aria-label="Open ${esc(j.label)}">${icon('LinkSquare02', 14)}</button>
+          <div class="mx-window" aria-hidden="true"><span class="mx-reel is-l"><i></i></span><span class="mx-band"></span><span class="mx-reel is-r"><i></i></span><span class="mx-up mono" data-up="${j.at}"></span></div>
+          <button class="mx-key is-stop" data-run-stop="${esc(j.repo)}" data-id="${esc(j.id)}" title="Stop ${esc(j.label)}" aria-label="Stop ${esc(j.label)}">${icon('Stop', 13)}</button>
+        </div>
       </div>
     </div>`;
+  };
   return `<div class="home-head"><h3 class="h-sub">Running now</h3><span class="hx-count">${plural(jobs.length, 'command')}</span></div><div class="hv-cards is-1">${jobs.map(card).join('')}</div>`;
 }
 
@@ -368,6 +379,46 @@ async function paintWait(html, calm) {
   await Promise.all(moves.filter(Boolean));
 }
 
+// A fold opens and shuts in place, from wherever it is: a second click half-way turns it round at once
+// instead of waiting in line behind the first. Only this block is touched; the rest of the ledger follows
+// in layout. (A fold clicked while the ledger itself is being redrawn, or under reduced motion, goes through draw.)
+const folds = new WeakMap(); // block -> { anim, ghosts } while it moves
+function toggleFold(name) {
+  const el = host?.querySelector('.hx') && part('wait');
+  const find = (root) => [...root.querySelectorAll('.hx-repo[data-repo]')].find((x) => x.dataset.repo === name);
+  const b = el && find(el);
+  const html = b && !busy && !reducedMotion() ? waiting() : '';
+  const t = document.createElement('template'); t.innerHTML = html;
+  const nb = html && find(t.content);
+  if (!nb || !b.firstElementChild?.querySelector('.hx-fold')) { foldNext = name; return draw(); }
+  // read where the block is right now (half-way through a move counts), then let go of that move
+  const cs = getComputedStyle(b);
+  const from = { height: b.getBoundingClientRect().height + 'px', paddingTop: cs.paddingTop, paddingBottom: cs.paddingBottom };
+  const was = folds.get(b);
+  was?.anim.cancel(); was?.ghosts.forEach((g) => g.remove());
+  const shutNow = folded.has(name);
+  // The header stays (so the arrow turns by its own transition and keeps the focus); what's beside the arrow is renewed.
+  const h = b.firstElementChild, nh = nb.firstElementChild, btn = h.querySelector('.hx-fold'), nbtn = nh.querySelector('.hx-fold');
+  for (const a of ['aria-expanded', 'title']) btn.setAttribute(a, nbtn.getAttribute(a));
+  for (const x of [...h.childNodes]) if (x !== btn) x.remove();
+  nbtn.remove(); h.append(...nh.childNodes);
+  const oldBody = [...b.children].slice(1), newBody = [...nb.children].slice(1);
+  for (const x of oldBody) x.remove();
+  b.className = nb.className;
+  b.append(...newBody);
+  const cs1 = getComputedStyle(b);
+  const to = { height: b.offsetHeight + 'px', paddingTop: cs1.paddingTop, paddingBottom: cs1.paddingBottom };
+  // shutting: the lines stay while the block closes over them, fading; opening: they fade in as it grows
+  const ghosts = shutNow ? oldBody.filter((x) => !x.hidden) : [];
+  if (shutNow) { h.after(...ghosts); for (const g of ghosts) { g.style.pointerEvents = 'none'; g.setAttribute('aria-hidden', 'true'); exitTo(g); } const sum = h.querySelector('.hx-sum'); if (sum) fadeIn([sum]); }
+  else fadeIn(newBody, 40);
+  b.style.overflow = 'hidden';
+  const anim = b.animate([from, to], { duration: shutNow ? MS.close : MS.smooth, easing: shutNow ? EASE.close : EASE.smooth });
+  folds.set(b, { anim, ghosts });
+  anim.finished.then(() => { for (const g of ghosts) g.remove(); b.style.overflow = ''; folds.delete(b); }, () => {});
+  painted.wait = html;
+}
+
 // Running now: a command that stops fades out, a new one rises in, the rest stay put.
 async function paintRun(html, calm) {
   const el = part('run');
@@ -427,7 +478,7 @@ const mark = () => host?.querySelectorAll('.hm-c[data-day]').forEach((el) => el.
 function onClick(e) {
   let b;
   if (e.target.closest('[data-retry]')) { data = null; draw(); return load(); }
-  if ((b = e.target.closest('[data-fold]'))) { const n = b.dataset.fold; folded.has(n) ? folded.delete(n) : folded.add(n); saveFolded(); foldNext = n; return draw(); }
+  if ((b = e.target.closest('[data-fold]'))) { const n = b.dataset.fold; folded.has(n) ? folded.delete(n) : folded.add(n); saveFolded(); return toggleFold(n); }
   if ((b = e.target.closest('[data-day]'))) return openDay(+b.dataset.day);
   if (e.target.closest('[data-stmt]')) return openStatement();
   if ((b = e.target.closest('[data-commit]'))) return ctx.go(b.dataset.commit, 'commit');
