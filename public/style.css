@@ -393,13 +393,13 @@ html { overscroll-behavior: none; }
 .t-wrap { position: relative; display: grid; grid-template-columns: var(--gw) minmax(0, 1fr); border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); overflow: hidden; }
 .t-graph { display: block; overflow: visible; }
 .t-graph path.edge { fill: none; stroke-width: 2; stroke-linecap: round; transition: opacity .2s ease, stroke-width .2s ease; }
-.t-graph path.edge.grow { stroke-dasharray: var(--len, 2000); stroke-dashoffset: var(--len, 2000); animation: draw .7s cubic-bezier(.3,.7,.2,1) var(--d) forwards; }
+/* Growing in is a class on the graph (tree.js takes it off when the lines have drawn), so the paths and dots carry no state of their own. */
+.t-graph.is-growing path.edge { stroke-dasharray: var(--len, 2000); stroke-dashoffset: var(--len, 2000); animation: draw .7s cubic-bezier(.3,.7,.2,1) var(--d) forwards; }
 @keyframes draw { to { stroke-dashoffset: 0; } }
 .t-graph .node { transition: opacity .2s ease; }
-.t-graph .node.pop { transform: scale(0); animation: popin .35s cubic-bezier(.3,1.6,.5,1) var(--d) forwards; }
+.t-graph.is-growing .node { transform: scale(0); animation: popin var(--dur-soft) var(--ease-soft) var(--d) forwards; }
 @keyframes popin { to { transform: scale(1); } }
-.t-graph .halo { transform-origin: inherit; transform-box: fill-box; animation: halo 2.4s ease-out infinite; }
-@keyframes halo { 0% { opacity: .5; transform: scale(.6); } 70%, 100% { opacity: 0; transform: scale(1.6); } }
+.t-graph .halo { opacity: .4; } /* still ring round the last commit, no pulse (user asked 2026-12-17) */
 .t-rows { min-width: 0; }
 .t-row { height: 36px; display: grid; grid-template-columns: minmax(0, 1fr) 140px 72px 64px; gap: 14px; align-items: center; padding: 0 14px 0 4px; cursor: pointer; border-radius: 6px; transition: opacity .2s ease, background .12s ease; }
 .t-row:hover, .t-row.is-open { background: var(--hover); }
@@ -420,13 +420,12 @@ html { overscroll-behavior: none; }
 .ref.is-remote { border-style: dashed; color: var(--muted); }
 .t-detail-title { font-size: 16px; font-weight: 500; line-height: 1.35; margin-bottom: 4px; }
 .t-detail-refs { display: flex; flex-wrap: wrap; gap: 4px; margin: 10px 0; }
-.t-body { white-space: pre-wrap; font-family: inherit; font-size: 13px; color: var(--ink-2); background: var(--bg); border: 1px solid var(--line); border-radius: 9px; padding: 10px 12px; margin: 10px 0; }
+.t-body { white-space: pre-wrap; overflow-wrap: anywhere; font-family: inherit; font-size: 13px; color: var(--ink-2); background: var(--bg); border: 1px solid var(--line); border-radius: 9px; padding: 10px 12px; margin: 10px 0; }
 .t-detail-tools { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin: 10px 0 16px; }
 .t-detail-tools a { text-decoration: none; }
 .t-files-head { padding-bottom: 6px; border-bottom: var(--dash); }
 .t-file { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-bottom: var(--dash); font-size: 13px; }
 .t-file .cm-path { cursor: default; }
-@media (prefers-reduced-motion: reduce) { .t-graph .halo { animation: none; opacity: .4; } }
 
 /* ---------- health ---------- */
 .h-card { border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); padding: 16px; margin-bottom: 14px; }
@@ -2656,11 +2655,16 @@ body:has(.hx) .head-meta, body:has(.hx) .head-meta .home-date { font-family: "Ak
 .t-qbar { display: flex; align-items: center; gap: 8px; margin-left: auto; color: var(--muted); font-size: 12px; }
 .t-qbar .icon-btn { width: 26px; height: 26px; }
 .t-row.is-dim .t-text { opacity: .45; }
+/* typing in the search dims and lights rows in place (tree.js keeps the rows), so the change can fade */
+.t-text, .t-rel { transition: opacity var(--dur-quick) var(--ease-quick); }
 .t-row.is-hit .t-text { background: none; }
 .t-row.is-current { background: color-mix(in srgb, var(--logo-1) 14%, transparent); }
 /* Tree look: the hover band runs the full width, under the graph too, so a row reads as one line. */
 .t-graph { position: relative; z-index: 1; pointer-events: none; }
 .t-row, .t-row.day-start { border-radius: 0; }
+/* The band is two pieces (the row, and its shadow under the graph). Both fade together: the shadow is
+   always there, clear, so only its colour changes and it never slides in from the row. */
+.t-row { box-shadow: calc(var(--gw) * -1) 0 0 0 transparent; transition-property: opacity, background-color, box-shadow; }
 .t-row:hover, .t-row.is-open { box-shadow: calc(var(--gw) * -1) 0 0 0 var(--hover); }
 .t-row.day-start:hover, .t-row.day-start.is-open { box-shadow: calc(var(--gw) * -1) 0 0 0 var(--hover), inset 0 1px 0 var(--line); }
 .t-row.is-current { box-shadow: calc(var(--gw) * -1) 0 0 0 color-mix(in srgb, var(--logo-1) 14%, transparent); }
@@ -2668,20 +2672,24 @@ body:has(.hx) .head-meta, body:has(.hx) .head-meta .home-date { font-family: "Ak
 .t-row:hover .t-sha, .t-row.is-open .t-sha { opacity: 1; color: var(--ink-2); }
 /* Release timeline: a version tag is a milestone on the line: a tall row with the version set large,
    a soft green band that fades out to the right, and how many commits went into it. */
-.t-row.is-release, .t-row.is-release.day-start { height: 68px; --band: color-mix(in srgb, var(--logo-2) 12%, transparent); background: linear-gradient(90deg, var(--band), transparent 62%); box-shadow: calc(var(--gw) * -1) 0 0 0 var(--band); transition: opacity .2s ease; }
-.t-row.is-release:hover, .t-row.is-release.is-open, .t-row.is-release.day-start:hover, .t-row.is-release.day-start.is-open { --band: color-mix(in srgb, var(--logo-2) 20%, transparent); background: linear-gradient(90deg, var(--band), var(--hover) 62%); box-shadow: calc(var(--gw) * -1) 0 0 0 var(--band); }
-.t-rel { flex-direction: column; align-items: flex-start; justify-content: center; gap: 5px; }
-.t-rel-top { display: flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; }
-.t-ver { flex: none; font-size: 21px; line-height: 24px; font-weight: 600; letter-spacing: -.025em; color: var(--ink); font-variant-numeric: tabular-nums; }
-.t-ver i { font-style: normal; font-weight: 400; color: var(--ink-2); margin-right: 1px; }
-.t-rel .t-text { color: var(--ink-2); }
-.t-rel-meta { display: flex; align-items: center; gap: 9px; font-size: 11px; line-height: 14px; color: var(--ink-2); }
+/* The band's two colours are typed, so a gradient can fade between its resting and hovered state like the plain rows do (without this it snaps). */
+@property --band { syntax: '<color>'; inherits: false; initial-value: transparent; }
+@property --band-end { syntax: '<color>'; inherits: false; initial-value: transparent; }
+/* Release row (picked 2026-12-17, "B: pill, then rule"): an ordinary row. The version is a ref pill (lime
+   on the latest, outlined before), then a .5px rule runs to the date; the commit count shows on hover. */
+.t-rel { gap: 8px; }
+.ref.is-ver { font-size: 11px; line-height: 20px; padding: 0 8px; border-radius: 10px; color: var(--ink); border-color: var(--line-strong); transition: border-color var(--dur-quick) var(--ease-quick); }
+.t-row.is-release:hover .ref.is-ver:not(.is-latest), .t-row.is-release.is-open .ref.is-ver:not(.is-latest) { border-color: var(--muted); }
 .ref.is-latest { border-color: transparent; background: var(--logo-1); color: #1c1917; }
+.t-rel .t-text { color: var(--ink-2); flex: 0 1 auto; }
+.t-rule { flex: 1 1 12px; min-width: 12px; height: 0; border-top: .5px solid var(--line-strong); position: relative; }
+.t-rel-n { position: absolute; left: 0; top: 0; transform: translateY(-50%); padding: 0 8px; font-size: 11px; line-height: 16px; color: var(--muted); white-space: nowrap; background: var(--hover); opacity: 0; transition: opacity var(--dur-quick) var(--ease-quick); }
+.t-row.is-release:hover .t-rel-n, .t-row.is-release.is-open .t-rel-n { opacity: 1; }
 .t-row.is-dim .t-rel { opacity: .45; }
 /* No day dividers: they fell wherever a new day began, which read as random lines. The date at the
    right of the first commit of each day already marks it. */
 .t-graph .seps { display: none; }
-.t-row.day-start:not(.is-release) { box-shadow: none; }
+.t-row.day-start:not(.is-release) { box-shadow: calc(var(--gw) * -1) 0 0 0 transparent; }
 .t-row.day-start:not(.is-release):hover, .t-row.day-start:not(.is-release).is-open { box-shadow: calc(var(--gw) * -1) 0 0 0 var(--hover); }
 .t-wrap.is-tracing .t-row.is-release:not(.on) { opacity: .4; }
 /* Finer drawing: 1px lines and 1px dot edges (was 2px), and the dot under the pointer grows a touch. */
