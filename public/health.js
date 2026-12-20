@@ -1,4 +1,4 @@
-// Repo weight on a repo's Overview, and Media: a docked side panel with the heavy images and videos and a
+// Page assets (was Repo weight) on a repo's Overview, and Media: a docked side panel with the heavy images and videos and a
 // Shrink button. Branches and stashes live on Tree.
 import { icon } from './icons.js';
 import { emojify } from './fluent.js';
@@ -16,7 +16,7 @@ const st = { repo: null, weight: null, images: null, state: null, error: '', wee
 const sh = { tools: null, busy: new Set(), setup: false, done: new Map(), last: null, run: null };
 // Numbers that count to their new value when a file finishes: key -> { from, to, at }.
 const ticks = new Map();
-// kHost: the Repo weight card beside Codebase on Overview. mHost: the Media panel's body while it's open.
+// kHost: the Page assets card beside Codebase on Overview. mHost: the Media panel's body while it's open.
 let kHost = null, mHost = null, media = null, ctx = null;
 
 function bind(el) {
@@ -27,19 +27,19 @@ function bind(el) {
 }
 function use(repo) {
   if (st.repo === repo) return false;
-  st.repo = repo; st.weight = st.images = st.state = null; sh.last = null; sh.done = new Map(); sh.fresh = null; ticks.clear();
+  st.repo = repo; st.weight = st.images = st.state = null; st.card = ''; st.reweigh = false; sh.last = null; sh.done = new Map(); sh.fresh = null; ticks.clear();
   load();
   return true;
 }
 
-// Overview: the Repo weight card, with a line about heavy media that opens the Media panel.
+// Overview: the Page assets card, with a line about heavy media that opens the Media panel.
 // The page's range (4w, 12w, 1y, All) sets how many weeks it weighs; the server stops at two years.
 const WEEKS = { '4w': 4, '12w': 12, '1y': 52, all: 104 };
 // Weigh the repo without showing a card (the stats timeline on Overview draws the weight itself).
 export function primeWeight(context) {
   ctx = context;
   const weeks = WEEKS[ctx.range] || 12;
-  if (weeks !== st.weeks) { st.weeks = weeks; if (st.repo === ctx.repo) { st.weight = null; reweigh(); } }
+  if (weeks !== st.weeks) { st.weeks = weeks; if (st.repo === ctx.repo) { st.weight = null; st.reweigh = true; reweigh(); } }
   use(ctx.repo);
 }
 // The card beside Codebase: what the repo is made of, its heaviest images and videos, and the way into Media.
@@ -47,12 +47,12 @@ export function mountKinds(el, context) {
   kHost = el; bind(el);
   ctx = { ...context, onWeight: ctx?.onWeight || context.onWeight };
   const weeks = WEEKS[ctx.range] || 12;
-  if (weeks !== st.weeks) { st.weeks = weeks; if (st.repo === ctx.repo) { st.weight = null; reweigh(); } }
+  if (weeks !== st.weeks) { st.weeks = weeks; if (st.repo === ctx.repo) { st.weight = null; st.reweigh = true; reweigh(); } }
   if (!use(ctx.repo)) draw();
 }
 function reweigh() {
   const repo = st.repo, weeks = st.weeks;
-  api(`/api/x/weight?repo=${encodeURIComponent(repo)}&weeks=${weeks}`).then((r) => { if (st.repo === repo && st.weeks === weeks) { st.weight = r.weeks; draw(); ctx?.onWeight?.(); } }).catch(() => {});
+  api(`/api/x/weight?repo=${encodeURIComponent(repo)}&weeks=${weeks}`).then((r) => { if (st.repo === repo && st.weeks === weeks) { st.weight = r.weeks; st.reweigh = false; draw(); ctx?.onWeight?.(); } }).catch(() => {});
 }
 
 // Media: docked on the right like Run, and it follows the repo you pick.
@@ -79,7 +79,7 @@ async function load() {
     api(`/api/x/weight?repo=${r}&weeks=${weeks}`), api(`/api/x/images?repo=${r}`),
   ]);
   if (st.repo !== ctx.repo) return;
-  if (st.weeks === weeks) { st.weight = w.status === 'fulfilled' ? w.value.weeks : []; ctx?.onWeight?.(); } // else the newer range is already on its way
+  if (st.weeks === weeks) { st.weight = w.status === 'fulfilled' ? w.value.weeks : []; st.reweigh = false; ctx?.onWeight?.(); } // else the newer range is already on its way
   st.images = im.status === 'fulfilled' ? im.value.images : [];
   st.error = [w, im].find((x) => x.status === 'rejected')?.reason?.message || '';
   draw();
@@ -120,20 +120,25 @@ export function weightStats(repo) {
 // What the repo is made of right now: one bar by kind with a legend, then the heaviest images and videos.
 function kindsCard() {
   const weeks = st.weight;
-  const head = (right = '') => `<div class="h-head"><h2>Repo weight</h2>${right}</div>`;
+  // Only what a page downloads, from the last commit; docs, data and uncommitted edits are left out,
+  // which is why it reads less than the Codebase card's size.
+  const head = (right = '') => `<div class="h-head"><h2>Page assets</h2>${right}</div>`;
+  // Another range is being weighed: the card shows the newest week whatever the range, so it stays as it
+  // is until the new figures are in, instead of blinking to a skeleton and back.
+  if (!weeks && st.reweigh && st.card) return st.card;
   if (!weeks) return `<section class="h-card rw-card">${head('<i class="sk" style="width:48px;margin-left:auto"></i>')}<div class="rw-sk sk-box" aria-busy="true"><i class="sk sk-bar"></i><i class="sk" style="width:70%"></i><i class="sk" style="width:55%"></i></div>${mediaLine()}</section>`;
   if (!weeks.length) return `<section class="h-card rw-card">${head()}<div class="h-none">${ART_NO_WEIGHT}<p class="muted">No commits in this range.</p></div>${mediaLine()}</section>`;
   const now = weeks[weeks.length - 1], T = total(now);
   const kinds = CATS.filter((c) => now[c]).sort((a, b) => now[b] - now[a]);
   const pct = (v) => { const p = (v / T) * 100; return p >= 1 ? `${Math.round(p)}%` : '<1%'; };
-  return `<section class="h-card rw-card">${head(`<span class="mono rw-total">${bytes(T)}</span>`)}
+  return st.card = `<section class="h-card rw-card">${head(`<span class="mono rw-total">${bytes(T)}</span>`)}
     ${bar(kinds.map((c) => ({ value: now[c], color: CAT_COLOR[c], title: `${CAT_LABEL[c]} ${bytes(now[c])}` })), { cls: 'rw-kbar' })}
     <div class="rw-keys">${kinds.map((c) => `<span><i style="background:${CAT_COLOR[c]}"></i>${CAT_LABEL[c]}</span><span class="mono">${bytes(now[c])}</span><span class="mono muted">${pct(now[c])}</span>`).join('')}</div>
     <div class="rw-foot">${mediaLine()}</div>
   </section>`;
 }
 
-// The line under Repo weight: how much the heavy images and videos weigh, and the way into the Media panel.
+// The line under Page assets: how much the heavy images and videos weigh, and the way into the Media panel.
 function mediaLine() {
   if (!st.images) return '';
   const rows = listRows(), done = rows.filter((r) => r.result && r.result.after != null);
@@ -325,8 +330,6 @@ function mediaBody() {
         `Heavier than ${rows.length === 1 ? 'it needs' : 'they need'} to be`);
   }
   barRows = rows;
-  const allDone = done.length === rows.length;
-  const bar = `<div class="md-bar${allDone ? ' is-done' : ''}${busy ? ' is-busy' : ''}" data-total="${total}">${barHtml(parts(rows), total)}</div>`;
 
   const rowHtml = (r) => {
     const res = r.result, d = isDone(r), key = keyOf(r), why = blocker(r);
@@ -343,7 +346,7 @@ function mediaBody() {
       : why === 'ffmpeg' ? `<button class="text-btn sh-btn" data-copycmd="${esc(sh.tools.ffmpegHint)}" title="Videos need ffmpeg. Copy the install command">${icon('Copy01', 13)}ffmpeg</button>`
       : isSmall(r) ? `<span class="md-st muted">Already small</span>`
       : why || res?.skipped ? '' : `<button class="text-btn sh-btn" data-sh="${esc(r.path)}" ${busy ? 'disabled' : ''}>Shrink</button>`;
-    return `<div class="md-row${d ? ' is-done' : ''}${working ? ' is-working' : ''}${age < 900 ? ' is-new' : ''}" style="${age < 900 ? `--age:-${Math.round(age)}ms` : ''}" title="${esc((r.was && d ? `${r.path}\nwas ${r.was}` : r.path) + (res?.skipped ? `\n${res.skipped}` : !d && r.issues.length ? `\n${r.issues.join(' · ')}` : ''))}">
+    return `<div class="md-row${d ? ' is-done' : ''}${working ? ' is-working' : ''}${age < 900 ? ' is-new' : ''}" data-k="${esc(key)}" style="${age < 900 ? `--age:-${Math.round(age)}ms` : ''}" title="${esc((r.was && d ? `${r.path}\nwas ${r.was}` : r.path) + (res?.skipped ? `\n${res.skipped}` : !d && r.issues.length ? `\n${r.issues.join(' · ')}` : ''))}">
       ${thumbOf(r)}
       <span class="md-main"><span class="md-name">${esc(name)}</span></span>
       ${side}${act ? `<span class="md-act">${act}</span>` : ''}
@@ -466,7 +469,9 @@ function runTicks() {
     for (const sc of mHost?.querySelectorAll('.sv-scale:not(.is-idle)[data-scale]') || []) {
       const was = +sc.dataset.scale, now = shown('__now');
       const r = now, l = sc.querySelector('.sc-led');
-      if (r != null && l) l.innerHTML = led(r);
+      // the display is 558 dots: only redraw it when the figure it shows changes, not on every frame of the count
+      const txt = r != null && l ? ledText(r) : null;
+      if (txt != null && l.__txt !== txt) { l.innerHTML = led(r); l.__txt = txt; }
       for (const sv of mHost.querySelectorAll('[data-tick-saved]')) sv.textContent = `−${savedTxt(was - now)}`;
       for (const nv of mHost.querySelectorAll('[data-tick-now]')) nv.textContent = bytes(now);
     }
@@ -475,9 +480,42 @@ function runTicks() {
   step();
 }
 
+// Both hosts are redrawn often (every page refresh, every step of a Shrink). Only what changed is written:
+// the card when its text did, and in Media the head and the rows one by one, so thumbnails aren't loaded
+// again, the row under the pointer keeps its hover, and a row that just finished keeps its animation.
 function draw() {
-  if (kHost?.isConnected && !kHost.hidden) kHost.innerHTML = kindsCard();
-  if (mHost?.isConnected) { mHost.innerHTML = `<div class="md-dock">${mediaBody()}</div>`; runTicks(); }
+  if (kHost?.isConnected && !kHost.hidden) {
+    const html = kindsCard();
+    if (kHost.__kinds !== html || !kHost.firstElementChild) { kHost.innerHTML = html; kHost.__kinds = html; }
+  }
+  if (mHost?.isConnected) { paintMedia(`<div class="md-dock">${mediaBody()}</div>`); runTicks(); }
+}
+function paintMedia(html) {
+  if (mHost.__html === html && mHost.firstElementChild) return;
+  const t = document.createElement('template'); t.innerHTML = html;
+  const next = t.content.firstElementChild, dock = mHost.__html ? mHost.querySelector(':scope > .md-dock') : null;
+  const head = next.querySelector(':scope > .md-head'), list = next.querySelector(':scope > .md-list');
+  const head0 = dock?.querySelector(':scope > .md-head'), list0 = dock?.querySelector(':scope > .md-list');
+  mHost.__html = html;
+  // anything but list to list (the skeleton, the all-clear line) is simply written
+  // each piece remembers the text it was made from (the count-down and a broken thumbnail change the element afterwards)
+  for (const el of [head, ...(list ? list.children : [])]) if (el) { el.__h = el.outerHTML; el.__thumb = el.querySelector('.md-thumb')?.outerHTML; }
+  // anything but list to list (the skeleton, the all-clear line) is simply written
+  if (!head || !list || !head0 || !list0 || dock.children.length !== 2) { mHost.replaceChildren(next); return; }
+  if (head0.__h !== head.__h) head0.replaceWith(head);
+  const kids0 = [...list0.children], kids = [...list.children];
+  const rows0 = new Map(kids0.filter((el) => el.dataset.k).map((el) => [el.dataset.k, el]));
+  kids.forEach((el, i) => {
+    const same = el.dataset.k ? rows0.get(el.dataset.k) : kids0[i] && !kids0[i].dataset.k ? kids0[i] : null;
+    const cur = list0.children[i] || null;
+    if (same && same.__h === el.__h) { if (cur !== same) list0.insertBefore(same, cur); }
+    else {
+      // a row whose state changed keeps its picture: the same thumbnail is carried over, so it doesn't blink while Shrink works down the list
+      if (same && same.__thumb && same.__thumb === el.__thumb) el.querySelector('.md-thumb').replaceWith(same.querySelector('.md-thumb'));
+      if (same && same === cur) same.replaceWith(el); else list0.insertBefore(el, cur);
+    }
+  });
+  while (list0.children.length > kids.length) list0.lastElementChild.remove();
 }
 
 function onClick(e) {
