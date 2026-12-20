@@ -2,6 +2,7 @@
 // releases (tags), push, changelog export.
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
 import { execFile } from 'node:child_process';
 
 const IMG = /\.(png|jpe?g|gif|webp|avif|svg|heic|bmp|tiff?)$/i;
@@ -640,11 +641,27 @@ export function insightRoutes({ git, listRepos, repoDir, onIncoming }) {
           const bump = body.bump && /^\d+\.\d+\.\d+/.test(version) && readVersion(dir) && readVersion(dir) !== version;
           const files = [...(bump ? ['package.json', ...(fs.existsSync(path.join(dir, 'README.md')) ? ['README.md'] : [])] : []), ...(body.changelog ? ['CHANGELOG.md'] : [])];
           if (files.length) {
+            // The README only gets its clone line bumped, so other edits in it may wait: the release
+            // then bumps the committed copy alone (and the same line in yours) and leaves your edits uncommitted.
+            let sideReadme = false;
+            if (files.includes('README.md') && (await git(dir, ['status', '--porcelain', '--', 'README.md'])).trim()) {
+              const staged = (await git(dir, ['diff', '--cached', '--name-only'])).split('\n').filter((f) => f && !files.includes(f));
+              const inHead = (await git(dir, ['ls-files', '--', 'README.md'])).trim();
+              if (!staged.length && inHead) { sideReadme = true; files.splice(files.indexOf('README.md'), 1); }
+            }
             if ((await git(dir, ['status', '--porcelain', '--', ...files])).trim()) return fail(`${files.join(', ')} ${files.length > 1 ? 'have' : 'has'} changes that aren't committed. Commit them first, then release.`, 409);
             if (bump) {
               const pf = path.join(dir, 'package.json');
               fs.writeFileSync(pf, fs.readFileSync(pf, 'utf8').replace(/("version"\s*:\s*")[^"]+(")/, `$1${version}$2`));
               if (files.includes('README.md')) { const rf = path.join(dir, 'README.md'), md = fs.readFileSync(rf, 'utf8'); fs.writeFileSync(rf, md.replace(/--branch v\d+\.\d+\.\d+/g, `--branch v${version}`)); }
+              if (sideReadme) {
+                const bumpLine = (md) => md.replace(/--branch v\d+\.\d+\.\d+/g, `--branch v${version}`);
+                const rf = path.join(dir, 'README.md'), tmp = path.join(os.tmpdir(), `staged-readme-${process.pid}.md`);
+                fs.writeFileSync(tmp, bumpLine(await git(dir, ['show', 'HEAD:README.md'])));
+                const blob = (await git(dir, ['hash-object', '-w', tmp])).trim(); fs.rmSync(tmp, { force: true });
+                await git(dir, ['update-index', '--cacheinfo', `100644,${blob},README.md`]);
+                fs.writeFileSync(rf, bumpLine(fs.readFileSync(rf, 'utf8')));
+              }
             }
             if (body.changelog) {
               const cf = path.join(dir, 'CHANGELOG.md');
@@ -658,7 +675,7 @@ export function insightRoutes({ git, listRepos, repoDir, onIncoming }) {
               fs.writeFileSync(cf, md.trimEnd() + '\n');
             }
             await git(dir, ['add', '--', ...files]);
-            await git(dir, ['commit', '-q', '-m', `🔖 Released ${bump || /^\d/.test(version) ? version : tag}`, '--', ...files]);
+            await git(dir, ['commit', '-q', '-m', `🔖 Released ${bump || /^\d/.test(version) ? version : tag}`, ...(sideReadme ? [] : ['--', ...files])]);
             bumped = bump ? version : '';
           }
           await git(dir, ['tag', '-a', '--cleanup=verbatim', tag, '-m', String(body.notes || tag).trim() || tag]);
