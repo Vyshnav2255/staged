@@ -35,7 +35,10 @@ const TOAST_ICON = { success: 'Tick02', error: 'Cancel01', warning: 'Alert02', i
 export function toast(msg, { action, onAction, ms, busy = false, type } = {}) {
   const t = document.getElementById('toast');
   const kind = busy ? 'busy' : type || (/^(couldn|could not|can.t |failed|something went wrong)/i.test(String(msg)) ? 'error' : 'neutral');
-  t.className = `toast is-${kind}${action ? ' has-action' : ''}`;
+  // Already up (or on its way out): the new note takes its place where it stands, and one caught
+  // while sinking comes back up from there. Only a hidden toast rises from below.
+  const up = !t.hidden;
+  t.className = `toast is-${kind}${action ? ' has-action' : ''}${up ? ' is-in' : ''}`;
   t.setAttribute('role', kind === 'error' || kind === 'warning' ? 'alert' : 'status');
   t.textContent = '';
   const tile = document.createElement('span');
@@ -52,9 +55,13 @@ export function toast(msg, { action, onAction, ms, busy = false, type } = {}) {
     b.addEventListener('click', () => { hide(); onAction?.(); }, { once: true });
     t.append(b);
   }
-  t.hidden = false;
+  if (!up) {
+    t.hidden = false;
+    void getComputedStyle(t).opacity; // the resting look is on the books before it rises (style only, no layout)
+    t.classList.add('is-in');
+  }
   clearTimeout(toastT);
-  const hide = () => { clearTimeout(toastT); t.classList.add('is-out'); toastT = setTimeout(() => (t.hidden = true), MS.close + 50); };
+  const hide = () => { clearTimeout(toastT); t.classList.remove('is-in'); t.classList.add('is-out'); toastT = setTimeout(() => { t.hidden = true; t.classList.remove('is-out'); }, MS.exit + 50); };
   if (!busy) toastT = setTimeout(hide, ms || (action ? 6000 : kind === 'error' || kind === 'warning' ? 4200 : 2200));
 }
 
@@ -85,12 +92,13 @@ export function modal({ title, body, actions = '', wide = false, side = false, o
     ${actions ? `<footer class="modal-foot">${actions}</footer>` : ''}
   </div>`;
   document.body.appendChild(wrap);
+  const box = wrap.querySelector('.modal');
   if (side) {
     requestAnimationFrame(() => {
-      document.body.style.setProperty('--dock-w', wrap.querySelector('.modal').offsetWidth + 'px');
+      document.body.style.setProperty('--dock-w', box.offsetWidth + 'px');
       document.body.classList.add('has-dock');
     });
-  }
+  } else void getComputedStyle(box).opacity; // its closed look is on the books first, or it would pop in with no transition
   requestAnimationFrame(() => wrap.classList.add('is-open'));
   const prev = document.activeElement;
   let gone = false;
