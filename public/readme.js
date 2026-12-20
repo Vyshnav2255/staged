@@ -1,27 +1,35 @@
 // README: the project's README.md, rendered as a page with a contents rail.
 import { esc } from './ui.js';
 
-let host = null, html = null, toc = [];
+let host = null, html = null, toc = [], opening = false;
 
 export function mountReadme(el) {
   host = el;
+  if (!host.dataset.bound) { host.addEventListener('click', onClick); host.dataset.bound = '1'; }
   if (html) return draw();
-  host.innerHTML = '<div class="loading mono">Opening the README…</div>';
+  if (opening) return; // the app mounts the page again while the file is still on its way
+  opening = true;
+  // The file comes from this computer in a few milliseconds: the loading line only shows if it is slow, instead of flashing by.
+  const slow = setTimeout(() => { host.innerHTML = '<div class="loading mono">Opening the README…</div>'; }, 150);
   fetch('/README.md', { cache: 'no-store' }).then((r) => r.ok ? r.text() : Promise.reject(new Error('README.md not found')))
     .then((md) => { ({ html, toc } = render(md)); draw(); })
-    .catch((e) => { host.innerHTML = `<div class="cm-banner is-error"><span>${esc(e.message)}</span></div>`; });
+    .catch((e) => { host.innerHTML = `<div class="cm-banner is-error"><span>${esc(e.message)}</span></div>`; })
+    .finally(() => { clearTimeout(slow); opening = false; });
 }
 
 function draw() {
+  // The README doesn't change while staged is open, and the app mounts this page on every render (coming
+  // back to the window is one): a page that is already up stays, with its code blocks scrolled where you left them.
+  if (host.firstElementChild?.classList.contains('rd')) return;
   host.innerHTML = `<div class="rd">
     <article class="rd-body">${html}</article>
     <nav class="rd-toc" aria-label="On this page"><div class="rd-toc-h mono">On this page</div>${toc.map((t) => `<a href="#" data-to="${t.id}">${esc(t.text)}</a>`).join('')}</nav>
   </div>`;
-  host.querySelector('.rd').addEventListener('click', (e) => {
-    const a = e.target.closest('[data-to]'); if (!a) return;
-    e.preventDefault();
-    host.querySelector('#' + a.dataset.to)?.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
-  });
+}
+function onClick(e) {
+  const a = e.target.closest('[data-to]'); if (!a) return;
+  e.preventDefault();
+  host.querySelector('#' + a.dataset.to)?.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
 }
 
 const slug = (s) => 'rd-' + s.toLowerCase().replace(/<[^>]+>/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
