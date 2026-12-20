@@ -136,8 +136,20 @@ function renderSidebar() {
   // Leave the sidebar alone when nothing in it changed, so a refresh doesn't blink it or lose its scroll.
   const box = $('#repos');
   if (box.__html === html && box.firstElementChild) return;
+  // Only the selection moved: flip aria-current on the rows that are there. The fill eases across, and the
+  // hover highlight, keyboard focus and scroll position stay where they were (a rebuild dropped all four).
+  const shape = html.replace(/ aria-current="(?:true|false)"/g, '');
+  if (box.__shape === shape && box.firstElementChild && !box.querySelector('.sk-box')) {
+    const on = !GLOBAL_VIEWS.includes(state.view);
+    for (const b of box.querySelectorAll('.repo')) {
+      const cur = String(on && (b.hasAttribute('data-home') ? state.repo === 'all' : state.repo === b.dataset.repo));
+      if (b.getAttribute('aria-current') !== cur) b.setAttribute('aria-current', cur);
+    }
+    box.__html = html;
+    return;
+  }
   const top = box.querySelector('.repo-list')?.scrollTop || 0;
-  box.innerHTML = html; box.__html = html;
+  box.innerHTML = html; box.__html = html; box.__shape = shape;
   if (top) box.querySelector('.repo-list').scrollTop = top;
 }
 // Write HTML only when it differs from what's already there, so refreshes don't rebuild the header.
@@ -171,7 +183,10 @@ function paintRunDots() {
   for (const b of document.querySelectorAll('#repos .repo[data-repo]')) {
     const r = state.data?.repos.find((x) => x.name === b.dataset.repo);
     const line = runLine(b.dataset.repo) || `<span class="repo-meta mono">${esc(r?.last ? ago(r.last) : 'no commits')}</span>`;
-    b.querySelector('.repo-meta')?.remove();
+    // a plain date line that is still a plain date line with the same words is left alone
+    const old = b.querySelector('.repo-meta');
+    if (old && !old.classList.contains('repo-runline') && !line.includes('repo-runline') && old.textContent === (r?.last ? ago(r.last) : 'no commits')) continue;
+    old?.remove();
     b.insertAdjacentHTML('beforeend', line);
   }
   // keep the counters moving: every second while one is starting, otherwise each minute is enough
@@ -193,7 +208,7 @@ function renderHeader() {
   if (state.repo === 'all') {
     // Home's title says what's waiting (today.js keeps it current); the date sits at the far right.
     const hl = isHome() ? homeHeadline() : null;
-    $('#title').textContent = hl?.title || greeting();
+    { const t = hl?.title || greeting(); if ($('#title').textContent !== t || $('#title').firstElementChild) $('#title').textContent = t; }
     setHTML($('#meta'), `<span class="home-sub">${esc(hl?.sub || '')}</span><span class="home-date">${icon('Calendar03', 13)}${new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date())}</span>`);
     gh.hidden = true; $('#ghPutBtn').hidden = true;
   } else {
@@ -228,14 +243,35 @@ function renderHeader() {
   const hasViewTab = viewTabs.some((b) => b.dataset.v === state.view);
   for (const b of viewTabs) {
     const selected = b.dataset.v === state.view;
-    b.setAttribute('aria-selected', selected);
+    setAttr(b, 'aria-selected', selected);
     b.tabIndex = selected || (!hasViewTab && b.dataset.v === 'week') ? 0 : -1;
   }
   // An orange dot on the Commit tab while there are changes to commit; hidden while you're on that tab.
   const dirty = repos.reduce((s, r) => s + (r.dirty || 0), 0), dc = $('#dirtyCount');
-  dc.textContent = '';
+  if (dc.firstChild) dc.textContent = '';
   dc.classList.toggle('is-dot', !!dirty && state.view !== 'commit');
-  for (const b of document.querySelectorAll('#rangeSeg button')) b.setAttribute('aria-selected', b.dataset.r === state.range);
+  for (const b of document.querySelectorAll('#rangeSeg button')) setAttr(b, 'aria-selected', b.dataset.r === state.range);
+}
+// Set an attribute only when it changes, so observers (the tab thumbs) hear about real changes only.
+function setAttr(el, name, value) { if (el.getAttribute(name) !== String(value)) el.setAttribute(name, value); }
+// The header again, after something arrived late (how far ahead the repo is). A button that appears then
+// fades in, and the buttons it pushes aside slide over instead of jumping.
+function softHeader() {
+  const acts = [...document.querySelector('.head-actions').children], was = acts.map((b) => b.hidden);
+  renderHeader();
+  if (document.hidden || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const fresh = acts.filter((b, i) => was[i] && !b.hidden);
+  if (!fresh.length) return;
+  const gap = parseFloat(getComputedStyle(acts[0].parentElement).columnGap) || 0;
+  const width = new Map(fresh.map((b) => [b, b.offsetWidth])); // read first, then animate
+  const opts = { duration: MS.quick, easing: M_EASE.quick };
+  let shift = 0; // the row is pinned to the right, so whatever sits left of a new button has just moved left by its width
+  for (let i = acts.length - 1; i >= 0; i--) {
+    const b = acts[i];
+    if (b.hidden) continue;
+    if (width.has(b)) { b.animate([{ opacity: 0, transform: `translateX(${shift}px) scale(.96)` }, { opacity: 1, transform: 'none' }], opts); shift += width.get(b) + gap; }
+    else if (shift) b.animate([{ transform: `translateX(${shift}px)` }, { transform: 'none' }], opts);
+  }
 }
 
 function greeting() {
@@ -252,7 +288,7 @@ function renderStats(list) {
 }
 function paintStats() {
   const el = $('#stats'), repo = state.repo;
-  if (repo === 'all') { el.innerHTML = ''; return; } // Home has its own cards; these belong to a repo's Overview
+  if (repo === 'all') { setHTML(el, ''); return; } // Home has its own cards; these belong to a repo's Overview
   const list = statList, n = RANGES[range()];
   let prev = null;
   if (n !== Infinity) {
@@ -268,10 +304,10 @@ function paintStats() {
     const cls = d === 0 ? '' : d > 0 ? 'up' : 'down';
     return `<div class="stat-delta mono ${cls}">${d === 0 ? 'same' : `${d > 0 ? '+' : '−'}${compact(Math.abs(d))}`}${first ? ` vs previous ${range()}` : ''}</div>`;
   };
-  el.innerHTML = [
+  setHTML(el, [
     ['Commits', fmt.format(a.commits), delta('commits', true)],
     ['Lines changed', `${compact(a.add + a.del)} <small><span style="color:var(--add)">+${compact(a.add)}</span> <span style="color:var(--del)">−${compact(a.del)}</span></small>`, delta('lines')],
-  ].map(([l, v, d]) => `<div class="stat"><div class="stat-label">${l}</div><div class="stat-value">${v}</div>${d}</div>`).join('');
+  ].map(([l, v, d]) => `<div class="stat"><div class="stat-label">${l}</div><div class="stat-value">${v}</div>${d}</div>`).join(''));
 }
 // the week under the pointer is banded through every lane and read out in words
 function statsHover(e) {
@@ -593,7 +629,7 @@ function renderRelease(list) {
           <span class="rl-date mono">${s.date ? esc(dLong.format(s.date)) : ''}</span>
           ${commits.length ? icon('ArrowRight01', 14) : '<i></i>'}
         </button>
-        ${open ? `<div class="rl-body">${commits.map(row).join('')}<div class="more"><button class="text-btn" data-notes="${id}">${icon('Copy01', 14)}Copy notes</button></div></div>` : ''}
+        ${open ? relBody(id, commits) : ''}
       </div>`;
     }
   }
@@ -602,6 +638,35 @@ function renderRelease(list) {
   const untagged = repos.length - tagged.length;
   if (state.repo === 'all' && untagged) html += `<p class="note" style="margin-top:0">${untagged} other repos have no tags yet.</p>`;
   return html || emptyState();
+}
+
+const relBody = (id, commits) => `<div class="rl-body">${commits.map(row).join('')}<div class="more"><button class="text-btn" data-notes="${id}">${icon('Copy01', 14)}Copy notes</button></div></div>`;
+// Opening or closing one release changes only that row: its commits unfold under it (and fold away faster),
+// the arrow turns, and a second click mid-way turns it round from where it is. The rest of the page is not redrawn.
+function toggleRelease(btn) {
+  const id = btn.dataset.feat, item = btn.closest('.rl-item'), src = notesSource.get(id);
+  if (!item || !src) return false;
+  const open = state.expanded.has(id) || (!!state.q && src.commits.length > 0); // same rule as renderRelease
+  if (open === item.classList.contains('is-open')) return true;
+  item.classList.toggle('is-open', open);
+  btn.setAttribute('aria-expanded', open);
+  let body = item.querySelector(':scope > .rl-body');
+  const calm = matchMedia('(prefers-reduced-motion: reduce)').matches || !item.animate;
+  // where it stands now, if it is already moving
+  const moving = body?.__fold, at = moving ? getComputedStyle(body) : null;
+  const from = at ? { height: at.height, opacity: at.opacity, paddingBottom: at.paddingBottom, borderTopWidth: at.borderTopWidth } : null;
+  moving?.cancel();
+  if (open && !body) { btn.insertAdjacentHTML('afterend', relBody(id, src.commits)); body = btn.nextElementSibling; }
+  if (!body) return true;
+  if (calm) { if (!open) body.remove(); return true; }
+  const cs = getComputedStyle(body);
+  const full = { height: body.offsetHeight + 'px', opacity: 1, paddingBottom: cs.paddingBottom, borderTopWidth: cs.borderTopWidth };
+  const shut = { height: '0px', opacity: 0, paddingBottom: '0px', borderTopWidth: '0px' };
+  body.style.overflow = 'hidden';
+  const an = body.animate(open ? [from || shut, full] : [from || full, shut], open ? { duration: MS.quick, easing: M_EASE.quick } : { duration: MS.exit, easing: M_EASE.exit, fill: 'forwards' });
+  body.__fold = an;
+  an.onfinish = () => { body.__fold = null; body.style.overflow = ''; if (!open) body.remove(); };
+  return true;
 }
 
 function emptyState() {
@@ -625,33 +690,28 @@ async function loadStack(name) {
     if (changed && state.data && state.repo === name) { renderHeader(); renderStack(); }
   } catch {}
 }
-// Codebase colours come from the same five as the Repo weight bar (no language brand colours), so
-// JavaScript is the same green and CSS the same orange in both cards.
-const LANG_KIND = { JavaScript: 'js', TypeScript: 'js', JSX: 'js', TSX: 'js', Vue: 'js', Svelte: 'js', Astro: 'js', CoffeeScript: 'js',
-  CSS: 'css', SCSS: 'css', Sass: 'css', Less: 'css', Stylus: 'css', HTML: 'markup', Liquid: 'markup', Handlebars: 'markup', Nunjucks: 'markup', EJS: 'markup', Pug: 'markup' };
-const KIND_COLOR = { js: 'var(--t-fix)', css: 'var(--t-ui)', markup: 'var(--t-feature)' };
-const SPARE = ['var(--t-perf)', 'var(--t-refactor)', 'var(--t-feature)', 'var(--t-fix)', 'var(--t-ui)'];
+// Codebase colours are Staged's own brand greens, darkest to lightest by size. The shades are spread over
+// the whole ramp so neighbours stay easy to tell apart: two languages get deep green and lime, not two greens.
+const BRAND_RAMP = ['var(--logo-box)', 'var(--logo-2)', 'var(--logo-1)', 'color-mix(in srgb, var(--logo-1) 45%, var(--surface))'];
+const rampFor = (n) => n <= 1 ? [BRAND_RAMP[0]] : n === 2 ? [BRAND_RAMP[0], BRAND_RAMP[2]] : n === 3 ? BRAND_RAMP.slice(0, 3) : BRAND_RAMP;
 const fmtSize = (b) => b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : b >= 1e6 ? `${(b / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1e3))} KB`;
 function renderStack() {
   const el = $('#stack');
   const sk = state.repo !== 'all' && state.view === 'week' ? stacks.get(state.repo) : null;
   el.hidden = !sk || !sk.languages.length;
-  if (el.hidden) { el.innerHTML = ''; return; }
+  if (el.hidden) { setHTML(el, ''); return; }
   const langs = sk.languages.filter((l) => l.share >= 0.005);
-  // Languages outside the known kinds take the remaining colours in order, then grey.
-  const spare = SPARE.filter((c) => !langs.some((l) => KIND_COLOR[LANG_KIND[l.name]] === c));
-  const own = new Map(); let k = 0;
-  for (const l of langs) if (!LANG_KIND[l.name]) own.set(l.name, spare[k++] || 'var(--t-other)');
-  const color = (n) => KIND_COLOR[LANG_KIND[n]] || own.get(n) || 'var(--t-other)';
+  const ramp = rampFor(langs.length);
+  const color = (n) => ramp[langs.findIndex((l) => l.name === n)] || 'var(--t-other)';
   const pct = (x) => (x >= 0.1 ? Math.round(x * 100) : (x * 100).toFixed(1)) + '%';
   const facts = [['Package manager', sk.packageManager], ['License', sk.license], ['Files', `${sk.files.toLocaleString()} · ${fmtSize(sk.size)}`]].filter(([, v]) => v);
-  el.innerHTML = `<div class="stack-head"><h2>Codebase</h2></div>
+  setHTML(el, `<div class="stack-head"><h2>Codebase</h2></div>
     ${bar(langs.map((l) => ({ value: l.share, color: color(l.name), title: `${l.name} ${pct(l.share)}` })), { cls: 'stack-bar' })}
     <div class="stack-langs">${langs.map((l) => `<span><i style="background:${color(l.name)}"></i>${esc(l.name)} <b class="mono">${pct(l.share)}</b></span>`).join('')}</div>
-    ${facts.map(([k, v]) => `<div class="stack-row"><span class="stack-k">${k}</span><span class="mono">${esc(v)}</span></div>`).join('')}`;
+    ${facts.map(([k, v]) => `<div class="stack-row"><span class="stack-k">${k}</span><span class="mono">${esc(v)}</span></div>`).join('')}`);
 }
 
-// Repo weight sits beside the Codebase card on a repo's Overview; its media line opens the Media panel.
+// Page assets sits beside the Codebase card on a repo's Overview; its media line opens the Media panel.
 function renderWeight() {
   const el = $('#weight');
   // Beside Codebase: what the repo is made of.
@@ -675,7 +735,7 @@ async function refreshRepoState() {
   try {
     const s = await api(`/api/x/state?repo=${encodeURIComponent(name)}`);
     state.repoState = { ...s, repo: name };
-    if (state.data && state.repo === name) renderHeader();
+    if (state.data && state.repo === name) softHeader();
   } catch {}
 }
 
@@ -710,7 +770,7 @@ function render() {
     waitingPlace = place;
     renderSidebar();
     // The tab highlight glides now, not after the wait, so the click answers at once.
-    for (const t of document.querySelectorAll('#viewSeg button')) t.setAttribute('aria-selected', t.dataset.v === state.view);
+    for (const t of document.querySelectorAll('#viewSeg button')) setAttr(t, 'aria-selected', t.dataset.v === state.view);
     const go = () => { if (waitingPlace !== place) return; waitingPlace = null; if (state.repo + '|' + state.view === place) renderMoved(); };
     Promise.race([state.view === 'tree' ? prefetchTree(state.repo) : prefetchChanges(state.repo), new Promise((r) => setTimeout(r, 900))]).then(go);
     return;
@@ -722,11 +782,28 @@ function render() {
 let waitingPlace = null;
 function renderMoved() {
   if (document.startViewTransition && !matchMedia('(prefers-reduced-motion: reduce)').matches && !document.hidden) {
-    document.startViewTransition(() => renderNow());
+    const vt = pageMove = document.startViewTransition(() => renderNow());
+    // a second move before this one has faded in skips it (the browser's own rule); that is not an error
+    vt.ready?.catch(() => {});
+    vt.finished?.finally(() => { if (pageMove === vt) pageMove = null; });
     return;
   }
   renderNow();
 }
+// While the page cross-fades the browser shows pictures of it, and a click lands on those pictures, not on
+// a button: it used to be dropped (a quarter of a second after every move). Now a press during the fade
+// ends the fade at once and the click goes to whatever is really under the pointer.
+let pageMove = null, pressedAt = 0;
+addEventListener('pointerdown', (e) => {
+  if (!pageMove || e.target !== document.documentElement) return;
+  pressedAt = performance.now(); pageMove.skipTransition();
+}, true);
+addEventListener('click', (e) => {
+  if (!e.isTrusted || e.target !== document.documentElement || performance.now() - pressedAt > 1500) return;
+  pressedAt = 0;
+  const pass = () => { const el = document.elementFromPoint(e.clientX, e.clientY); if (el && el !== document.documentElement && el !== document.body) { el.focus?.({ preventScroll: true }); el.click(); } };
+  if (pageMove) pageMove.finished.then(pass, pass); else pass();
+}, true);
 function renderNow() {
   if (!state.data) return;
   writeHash();
@@ -759,12 +836,13 @@ function renderNow() {
     if (v === 'commit') return mountCommit(el, ctxFor(v));
     if (v === 'tree') return mountTree(el, ctxFor(v));
   }
-  renderLegend();
   const list = visible();
   renderStats(list);
   renderStack();
   renderWeight();
-  renderChart(list);
+  // The chart card is hidden on every page today (stylesheet), so its legend and bars aren't built for nothing.
+  // If it is shown again, it draws here and whenever its box gets a size (the observer below).
+  if (chartShown()) { renderLegend(); renderChart(list); }
   notesSource = new Map();
   const listEl = $('#list');
   listEl.classList.toggle('all-repos', state.repo === 'all');
@@ -973,7 +1051,7 @@ $('#list').addEventListener('click', (e) => {
   const n = e.target.closest('[data-notes]');
   if (n) { notes(n.dataset.notes); return; }
   const f = e.target.closest('[data-feat]');
-  if (f) { const k = f.dataset.feat; state.expanded.has(k) ? state.expanded.delete(k) : state.expanded.add(k); render(); return; }
+  if (f) { const k = f.dataset.feat; state.expanded.has(k) ? state.expanded.delete(k) : state.expanded.add(k); if (!toggleRelease(f)) render(); return; }
   const st = e.target.closest('[data-story]');
   if (st) { const f = featureIndex.get(st.dataset.story); if (f) openStory(f.name, f.commits, f.repo); return; }
   const repo = state.data.repos.find((r) => r.name === state.repo);
@@ -988,11 +1066,12 @@ addEventListener('keydown', (e) => {
 });
 // Redraw the chart whenever its box changes size: the window, or the cart opening beside it.
 let rT, chartW = 0;
+const chartShown = () => getComputedStyle($('#chart').parentElement).display !== 'none'; // style only, no layout
 new ResizeObserver(([e]) => {
   const w = Math.round(e.contentRect.width);
   if (!w || w === chartW) return;
   chartW = w; clearTimeout(rT);
-  rT = setTimeout(() => state.data && !$('#chart').closest('[hidden]') && renderChart(visible()), 60);
+  rT = setTimeout(() => { if (state.data && !$('#chart').closest('[hidden]')) { renderLegend(); renderChart(visible()); } }, 60);
 }).observe($('#chart'));
 // Coming back to staged re-reads everything once. On the Commit tab the repos and the changes are read
 // together and painted in one go (they used to land one after the other: a double refresh).
@@ -1028,8 +1107,11 @@ function bootSkeleton() {
 new MutationObserver((recs) => {
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   for (const r of recs) {
-    if (!r.addedNodes.length || ![...r.removedNodes].some((n) => n.classList?.contains('sk-box'))) continue;
-    for (const n of r.addedNodes) if (n.nodeType === 1 && !n.classList.contains('sk-box')) n.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220, easing: 'ease-out' });
+    if (!r.removedNodes.length || !r.addedNodes.length) continue; // most changes on the page end here
+    let sk = false;
+    for (const n of r.removedNodes) if (n.classList?.contains('sk-box')) { sk = true; break; }
+    if (!sk) continue;
+    for (const n of r.addedNodes) if (n.nodeType === 1 && !n.classList.contains('sk-box')) n.animate([{ opacity: 0 }, { opacity: 1 }], { duration: MS.quick, easing: M_EASE.quick });
   }
 }).observe(document.body, { childList: true, subtree: true });
 
