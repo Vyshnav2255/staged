@@ -2,15 +2,34 @@
 // Kept soft: rounded sine tones, a touch of room, nothing louder than a keyboard click.
 // Off switch in ⌘K ("Turn sounds off"), remembered in localStorage.
 const KEY = 'staged-sound';
-let ctx = null, out = null, room = null;
+let ctx = null, out = null, room = null, hiss = null;
 
 export const soundOn = () => { try { return localStorage.getItem(KEY) !== 'off'; } catch { return true; } };
-export function setSound(on) { try { localStorage.setItem(KEY, on ? 'on' : 'off'); } catch {} if (on) chime(); }
+export function setSound(on) { try { localStorage.setItem(KEY, on ? 'on' : 'off'); } catch {} if (on) chime(); else warmHum(false); } // off means off: a hum that is playing stops too
+
+// The sound card is only kept awake while there is something to hear. A minute after the last sound
+// has rung out it is put to sleep, and the next sound wakes it (audio() below).
+const REST = 60000;
+let restT = 0, awakeTill = 0, asleep = false;
+function keep(sec = 3) {
+  awakeTill = Math.max(awakeTill, Date.now() + sec * 1000);
+  if (!restT) restT = setTimeout(rest, REST);
+}
+function rest() {
+  restT = 0;
+  if (!ctx || ctx.state !== 'running') return;
+  const left = awakeTill + REST - Date.now();
+  if (hum || left > 0) { restT = setTimeout(rest, Math.max(1000, left)); return; }
+  asleep = true; ctx.suspend?.()?.catch?.(() => {});
+}
 
 function audio() {
   if (!soundOn() || document.hidden) return null;
   const AC = window.AudioContext || window.webkitAudioContext;
   if (!AC) return null;
+  // Before the first click or key the browser won't let sound start. Anything scheduled then would wait,
+  // frozen, and all play at once on top of the first real sound, so it is dropped instead.
+  if ((!ctx || ctx.state !== 'running' || asleep) && navigator.userActivation && !navigator.userActivation.hasBeenActive) return null;
   if (!ctx) {
     ctx = new AC();
     out = ctx.createGain();
@@ -32,7 +51,9 @@ function audio() {
     tone.type = 'lowpass'; tone.frequency.value = 5000;
     room.connect(tone).connect(wet).connect(out);
   }
-  if (ctx.state === 'suspended') ctx.resume?.()?.catch?.(() => {});
+  // asleep (or just told to sleep: the state lags the request), or interrupted by the system
+  if (asleep || (ctx.state !== 'running' && ctx.state !== 'closed')) { asleep = false; ctx.resume?.()?.catch?.(() => {}); }
+  keep();
   return ctx;
 }
 
@@ -67,10 +88,11 @@ function air({ at = 0, dur = 0.25, vol = 0.08, from = 800, to = 3000, q = 0.8 } 
   const a = audio();
   if (!a) return;
   const t = a.currentTime + 0.01 + at;
-  const len = Math.ceil(a.sampleRate * dur), buf = a.createBuffer(1, len, a.sampleRate), d = buf.getChannelData(0);
-  for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+  // One stretch of white noise serves every breath, each starting somewhere else in it. (The curtain
+  // alone asks for seventeen at once; filling a new buffer for each held up its first frame.)
+  if (!hiss) { hiss = a.createBuffer(1, a.sampleRate * 3, a.sampleRate); const d = hiss.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
   const src = a.createBufferSource();
-  src.buffer = buf;
+  src.buffer = hiss; src.loop = true;
   const f = a.createBiquadFilter();
   f.type = 'bandpass'; f.Q.value = q;
   f.frequency.setValueAtTime(from, t);
@@ -80,7 +102,7 @@ function air({ at = 0, dur = 0.25, vol = 0.08, from = 800, to = 3000, q = 0.8 } 
   g.gain.linearRampToValueAtTime(vol, t + dur * 0.35);
   g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
   src.connect(f).connect(g).connect(out);
-  src.start(t); src.stop(t + dur + 0.02);
+  src.start(t, Math.random() * Math.max(0, hiss.duration - dur)); src.stop(t + dur);
 }
 
 const hz = (semis) => 523.25 * Math.pow(2, semis / 12); // semitones from C5
@@ -117,16 +139,22 @@ function motor({ at = 0, dur = 1, rate = 700, rateTo = 0, res = [2400, 4000], de
   const a = audio();
   if (!a || dur <= 0) return;
   const sr = a.sampleRate, len = Math.ceil(sr * dur), buf = a.createBuffer(1, len, sr), d = buf.getChannelData(0);
-  const klen = Math.ceil(decay * 6 * sr), w = res.map((f) => 2 * Math.PI * f / sr), shape = new Float32Array(klen);
+  const klen = Math.ceil(decay * 6 * sr), w = res.map((f) => 2 * Math.PI * f / sr);
+  // Every click rings the same way, so its fall and its pitches are worked out once; a click's own
+  // phase only turns them (sin(a + p) = sin a cos p + cos a sin p). Same sound, a fraction of the sums.
+  const fall = new Float64Array(klen), ringS = w.map(() => new Float64Array(klen)), ringC = w.map(() => new Float64Array(klen)), cp = new Float64Array(w.length), sp = new Float64Array(w.length);
+  for (let k = 0; k < klen; k++) { fall[k] = Math.exp(-k / (decay * sr)); for (let j = 0; j < w.length; j++) { ringS[j][k] = Math.sin(w[j] * k) / (1 + j * 0.6); ringC[j][k] = Math.cos(w[j] * k) / (1 + j * 0.6); } }
+  keep(at + dur + 1);
   let t = 0, peak = 0;
   while (t < dur) {
     const r = (rate + ((rateTo || rate) - rate) * (t / dur)) * Math.min(1, 0.35 + 0.65 * (t / accel));
     if (!gate || gate(t)) {
       const i0 = Math.floor(t * sr), amp = 0.85 + Math.random() * 0.3, ph = Math.random() * 6.28;
-      for (let k = 0; k < klen && i0 + k < len; k++) {
+      for (let j = 0; j < w.length; j++) { cp[j] = Math.cos(ph * j); sp[j] = Math.sin(ph * j); }
+      for (let k = 0, n = Math.min(klen, len - i0); k < n; k++) {
         let s = noise * (Math.random() * 2 - 1);
-        for (let j = 0; j < w.length; j++) s += Math.sin(w[j] * k + ph * j) / (1 + j * 0.6);
-        d[i0 + k] += s * Math.exp(-k / (decay * sr)) * amp;
+        for (let j = 0; j < w.length; j++) s += ringS[j][k] * cp[j] + ringC[j][k] * sp[j];
+        d[i0 + k] += s * fall[k] * amp;
       }
     }
     t += (1 / r) * (1 + (Math.random() - 0.5) * jitter);
