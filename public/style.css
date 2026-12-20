@@ -1759,10 +1759,12 @@ button.rn-lab-main { cursor: pointer; width: max-content; max-width: 100%; borde
 /* search matches in the lime of the logo, with soft rounded corners */
 mark.q-hit { background: color-mix(in srgb, var(--logo-1) 55%, transparent); color: inherit; border-radius: 4px; padding: 0 2px; margin: 0 -2px; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
 .search[hidden] { display: none !important; }
-.main.is-searching :is(.stats, .chart-card, .stack-card):not(.is-leaving) { display: none; }
+.main.is-searching :is(.stats, .chart-card, .ov-pair):not(.is-leaving) { display: none; }
 /* The lime marks bloom in rather than flash */
 @media (prefers-reduced-motion: no-preference) { mark.q-hit { animation: q-hit .32s cubic-bezier(.2,.8,.2,1) both; } }
 @keyframes q-hit { from { background: transparent; } }
+/* ...once, when the search first shows them; typing on doesn't flash every mark again */
+.list.is-requery mark.q-hit { animation: none; }
 
 /* A running command turns a repo's date line into a status line (green once it's serving). */
 .repo-runline { display: flex; align-items: center; min-width: 0; }
