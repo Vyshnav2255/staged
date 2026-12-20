@@ -1,8 +1,9 @@
 // Settings: repositories, sound and updates. A project's own choices (message style) live in Project settings.
 import { icon } from './icons.js';
 import { esc, toast } from './ui.js';
+import { animate, SPRING } from './motion.js';
 import { soundOn, setSound, sfxGrouped } from './sfx.js';
-import { checkNow } from './update.js';
+import { checkNow, openNotes } from './update.js';
 import { ART_NO_REPOS } from './empty-art.js';
 
 let host = null, ctx = null, repoInfo = null, scan = null, fresh = new Set();
@@ -21,7 +22,7 @@ async function refresh() {
 
 function draw() {
   if (!host || host.hidden) return;
-  host.innerHTML = `
+  const html = `
   <div class="set">
     ${reposSection()}
 
@@ -50,11 +51,51 @@ function draw() {
       <div class="set-card">
         <div class="set-row">
           <div class="set-row-main"><b>staged ${esc(ctx.version || '')}</b><span class="muted">New releases on GitHub show up in the sidebar within a few hours.</span></div>
-          <button class="text-btn bordered sm" data-check>${icon('Refresh01', 13)}Check now</button>
+          <span class="set-row-acts"><button class="text-btn bordered sm" data-notes>What’s new</button><button class="text-btn bordered sm" data-check>${icon('Refresh01', 13)}Check now</button></span>
         </div>
       </div>
     </section>
   </div>`;
+  place(html);
+}
+// The page is asked to draw far more often than it changes: every change here draws it, then tells the
+// app, which mounts Settings again and draws it once more, and so does coming back to the window. So
+// only what differs is touched. A switch you just pressed finishes its slide and keeps the focus, the
+// rows and tiles that are already there don't play their entrance again, and when a tile comes or goes
+// the others glide to their new places.
+function place(html) {
+  const root = host.firstElementChild;
+  if (!root?.classList.contains('set')) { host.innerHTML = html; host.firstElementChild.__html = html; return; }
+  if (root.__html !== html) {
+    root.__html = html;
+    const next = document.createElement('template'); next.innerHTML = html;
+    const tiles = [...root.querySelectorAll('.rp-tile[data-tile]')], was = tiles.map((t) => t.getBoundingClientRect());
+    morph(root, next.content.firstElementChild);
+    const moved = tiles.map((t, i) => (t.isConnected && !t.classList.contains('is-leaving') ? [t, was[i]] : null)).filter(Boolean);
+    for (const [t] of moved) for (const a of t.getAnimations()) if (a.id === 'staged-motion') a.cancel(); // measure where it rests, not where a glide has it
+    const now = moved.map(([t]) => t.getBoundingClientRect());
+    moved.forEach(([t, from], i) => { const x = from.left - now[i].left, y = from.top - now[i].top; if (Math.abs(x) > .5 || Math.abs(y) > .5) animate(t, { x: [x, 0], y: [y, 0] }, SPRING.smooth); });
+  }
+  // a switch shows what staged says, also after a change that didn't go through
+  for (const i of root.querySelectorAll('input[type="checkbox"]')) { const on = i.hasAttribute('checked'); if (i.checked !== on) i.checked = on; }
+}
+const keyOf = (n) => n.tagName + '.' + (n.dataset.tile || n.id || n.classList[0] || '');
+const mixed = (n) => [...n.childNodes].some((c) => c.nodeType === 3 && c.nodeValue.trim());
+function morph(a, b) {
+  if (a.isEqualNode(b)) return;
+  if (a.tagName !== b.tagName) return a.replaceWith(b);
+  for (const { name } of [...a.attributes]) if (!b.hasAttribute(name)) a.removeAttribute(name);
+  for (const { name, value } of [...b.attributes]) if (a.getAttribute(name) !== value) a.setAttribute(name, value);
+  const ac = [...a.children], bc = [...b.children];
+  if (!ac.length || !bc.length || mixed(a) || mixed(b)) { if (a.innerHTML !== b.innerHTML) a.innerHTML = b.innerHTML; return; }
+  // children that stay are matched from both ends; whatever is left in the middle went away or is new
+  let s = 0, e = 0; const n = Math.min(ac.length, bc.length);
+  while (s < n && keyOf(ac[s]) === keyOf(bc[s])) s++;
+  while (e < n - s && keyOf(ac[ac.length - 1 - e]) === keyOf(bc[bc.length - 1 - e])) e++;
+  for (let i = s; i < ac.length - e; i++) ac[i].remove();
+  for (let i = s; i < bc.length - e; i++) a.insertBefore(bc[i], ac[ac.length - e] || null);
+  for (let i = 0; i < s; i++) morph(ac[i], bc[i]);
+  for (let i = 1; i <= e; i++) morph(ac[ac.length - i], bc[bc.length - i]);
 }
 // Settings › Repos: the folders staged looks in (every git repo inside, up to three levels down, shows
 // up), single repos added on their own, folders that aren't repos yet, and a switch per repo to hide it.
@@ -201,6 +242,7 @@ async function onClick(e) {
   }
   if ((b = e.target.closest('[data-unfolder]'))) { if (await manage({ action: 'remove', path: b.dataset.unfolder })) toast(`Removed ${b.dataset.unfolder}`); return; }
   if ((b = e.target.closest('[data-check]'))) return checkNow();
+  if ((b = e.target.closest('[data-notes]'))) return openNotes();
 }
 function onChange(e) {
   const el = e.target;
