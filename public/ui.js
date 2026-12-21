@@ -169,7 +169,7 @@ const canScroll = (el, dx, dy) => {
   if (Math.abs(dy) >= Math.abs(dx)) return /auto|scroll/.test(s.overflowY) && (dy < 0 ? el.scrollTop > 0 : el.scrollTop + el.clientHeight < el.scrollHeight - 1);
   return /auto|scroll/.test(s.overflowX) && (dx < 0 ? el.scrollLeft > 0 : el.scrollLeft + el.clientWidth < el.scrollWidth - 1);
 };
-document.addEventListener('wheel', (e) => {
+const onWheel = (e) => {
   if (e.ctrlKey) return; // pinch zoom
   const panel = e.target.closest?.(PANELS);
   if (!panel) return;
@@ -178,4 +178,11 @@ document.addEventListener('wheel', (e) => {
     if (el === panel) break;
   }
   e.preventDefault();
-}, { passive: false });
+};
+// A wheel listener that may cancel the scroll makes the browser ask the page before every scroll under
+// it. So it sits on the panels' own roots (the sidebar, and whatever is added to <body> beside the app:
+// the cart, docked panels, menus) and never on the page itself, which then scrolls without waiting.
+const guard = (el) => { if (el.nodeType === 1 && !el.__wheel && !el.classList.contains('shell')) { el.__wheel = true; el.addEventListener('wheel', onWheel, { passive: false }); } };
+for (const el of document.querySelectorAll('.side')) guard(el);
+for (const el of document.body.children) guard(el);
+new MutationObserver((list) => { for (const m of list) for (const n of m.addedNodes) guard(n); }).observe(document.body, { childList: true });
