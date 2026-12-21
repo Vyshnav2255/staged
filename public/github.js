@@ -49,10 +49,11 @@ export function openGithub(btn, repo, onDone) {
   m.className = 'cm-menu gh-menu'; m.setAttribute('role', 'dialog'); m.opener = btn;
   btn.setAttribute('aria-expanded', 'true');
   let priv = true, info = null, first = true;
+  const firstRow = () => (info && !info.commits && info.files ? `<label class="gh-first"><input type="checkbox" data-gh-first ${first ? 'checked' : ''}><span>Send the ${info.files === 1 ? 'file' : `${info.files} files`} in this folder as the first commit</span></label>` : '');
   const form = () => `<div class="nr-head"><b>Put ${esc(repo)} on GitHub</b><span>staged makes the repo there and connects it. Your commits go up with it.</span></div>
     <label class="gh-field"><span>Name</span><input data-gh-name value="${esc(repo)}" spellcheck="false" autocomplete="off"></label>
     <div class="gh-vis" role="radiogroup"><button role="radio" aria-checked="${priv}" data-gh-vis="1">${icon('SquareLock02', 14)}Private</button><button role="radio" aria-checked="${!priv}" data-gh-vis="0">${icon('Globe02', 14)}Public</button></div>
-    ${info && !info.commits && info.files ? `<label class="gh-first"><input type="checkbox" data-gh-first ${first ? 'checked' : ''}><span>Send the ${info.files === 1 ? 'file' : `${info.files} files`} in this folder as the first commit</span></label>` : ''}
+    ${firstRow()}
     <button class="btn-primary gh-go" data-gh-go>${icon('Github', 15)}Make it on GitHub</button>`;
   const wait = (state) => `<div class="nr-head"><b>${state === 'gave-up' ? 'Still not on GitHub' : 'Finish on GitHub'}</b><span>${state === 'gave-up' ? 'staged stopped looking. Make the repo on the page, then try again.' : 'GitHub’s page is open and filled in. Click Create repository there, and staged connects it here by itself.'}</span></div>
     ${state === 'gave-up' ? '' : `<div class="gh-wait"><i class="gh-spin" aria-hidden="true"></i><span>Waiting for GitHub…</span></div>`}
@@ -65,8 +66,16 @@ export function openGithub(btn, repo, onDone) {
   addEventListener('pointerdown', outside, true); addEventListener('keydown', onKey, true);
   m.querySelector('[data-gh-name]')?.select();
   // A repo with no commits yet: offer to send what's in the folder, so GitHub doesn't end up empty.
-  if (!(waiting?.repo === repo)) api(`/api/x/github?repo=${encodeURIComponent(repo)}`, { act: 'info' }).then((i) => { info = i; if (menu === m && m.querySelector('[data-gh-go]')) { const nm = m.querySelector('[data-gh-name]').value; m.innerHTML = form(); m.querySelector('[data-gh-name]').value = nm; } }, () => {});
-  const paint = (state) => { if (menu === m) m.innerHTML = wait(state); };
+  if (!(waiting?.repo === repo)) api(`/api/x/github?repo=${encodeURIComponent(repo)}`, { act: 'info' }).then((i) => {
+    info = i;
+    // Only the one new row goes in. Drawing the whole form again dropped the focus and the selection in the name box.
+    const go = menu === m ? m.querySelector('[data-gh-go]') : null;
+    if (go && !m.querySelector('[data-gh-first]')) go.insertAdjacentHTML('beforebegin', firstRow());
+  }, () => {});
+  // The wait screen is asked to paint every few seconds; it is only drawn again when it says something
+  // new, so the spinner turns evenly instead of starting over on every check.
+  let waitHtml = '';
+  const paint = (state) => { if (menu !== m) return; const h = wait(state); if (h !== waitHtml || !m.querySelector('[data-gh-check]')) { m.innerHTML = h; waitHtml = h; } };
   const start = async () => {
     const name = m.querySelector('[data-gh-name]')?.value.trim() || repo;
     m.classList.add('is-busy');
