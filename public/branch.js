@@ -2,7 +2,7 @@
 // Switching keeps your uncommitted work with you when git can; when it can't, nothing changes and you're told why.
 import { icon } from './icons.js';
 import { esc, api, toast, ago, confirmDialog } from './ui.js';
-import { leave } from './motion.js';
+import { leave, MS, EASE } from './motion.js';
 
 let menu = null;
 
@@ -89,7 +89,15 @@ export async function openBranchMenu(btn, repo, onChange) {
   try {
     const s = await api(`/api/x/state?repo=${encodeURIComponent(repo)}`);
     st = { ...s, current: s.branches.find((b) => b.current)?.name || '' };
+    // The list replaces the loading rows: the menu eases to its real height instead of jumping to it.
+    const h0 = parseFloat(getComputedStyle(m).height);
     draw();
+    const h1 = parseFloat(getComputedStyle(m).height), list = m.querySelector('[data-list]');
+    if (menu === m && Math.abs(h1 - h0) > 1 && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      m.style.overflow = list.style.overflow = 'hidden';
+      const done = () => { m.style.overflow = list.style.overflow = ''; };
+      m.animate([{ height: h0 + 'px' }, { height: h1 + 'px' }], { duration: MS.snap, easing: EASE.snap }).finished.then(done, done);
+    }
   } catch (e) { m.querySelector('[data-list]').innerHTML = `<div class="br-empty">${esc(e.message)}</div>`; }
 
   q.addEventListener('input', draw);
