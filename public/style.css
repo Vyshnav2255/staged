@@ -500,6 +500,8 @@ html { overscroll-behavior: none; }
 .pal-wrap.is-open { background: rgb(0 0 0 / .25); }
 .pal-wrap.is-open .pal { transform: none; opacity: 1; }
 .pal-wrap:not(.is-open) .pal { transition-duration: var(--motion-moderate-exit-duration); }
+/* closing: the dim leaves as fast as the box, and the page takes clicks again at once */
+.pal-wrap:not(.is-open) { pointer-events: none; transition-duration: var(--dur-exit); }
 .pal-input { width: 100%; border: 0; border-bottom: .5px solid var(--line-strong); background: none; font: inherit; font-size: 16px; padding: 16px 18px; color: var(--ink); outline: 0; }
 .pal-list { max-height: 50vh; overflow-y: auto; padding: 6px; }
 .pal-group { font-size: 10.5px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; padding: 10px 10px 4px; }

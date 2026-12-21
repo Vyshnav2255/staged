@@ -34,14 +34,14 @@ export function open() {
   });
   input.addEventListener('input', () => { sel = 0; render(input.value); });
   input.addEventListener('keydown', (e) => {
-    if (e.key === 'ArrowDown') { e.preventDefault(); sel = Math.min(items.length - 1, sel + 1); paint(); }
-    else if (e.key === 'ArrowUp') { e.preventDefault(); sel = Math.max(0, sel - 1); paint(); }
+    if (e.key === 'ArrowDown') { e.preventDefault(); sel = Math.min(items.length - 1, sel + 1); mark(); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); sel = Math.max(0, sel - 1); mark(); }
     else if (e.key === 'Enter') { e.preventDefault(); run(items[sel]); }
     else if (e.key === 'Escape') { e.preventDefault(); close(); }
   });
   wrap.addEventListener('mousedown', (e) => { if (e.target === wrap) close(); });
   wrap.querySelector('.pal-list').addEventListener('click', (e) => { const r = e.target.closest('[data-i]'); if (r) run(items[+r.dataset.i]); });
-  wrap.querySelector('.pal-list').addEventListener('mousemove', (e) => { const r = e.target.closest('[data-i]'); if (r && +r.dataset.i !== sel) { sel = +r.dataset.i; paint(); } });
+  wrap.querySelector('.pal-list').addEventListener('mousemove', (e) => { const r = e.target.closest('[data-i]'); if (r && +r.dataset.i !== sel) { sel = +r.dataset.i; mark(false); } });
   render('');
   input.focus();
   if (shell) shell.inert = true;
@@ -92,6 +92,19 @@ function paint() {
   if (items.length) input.setAttribute('aria-activedescendant', `palette-option-${sel}`);
   else input.removeAttribute('aria-activedescendant');
   list.querySelector('.is-sel')?.scrollIntoView({ block: 'nearest' });
+}
+
+// Moving the selection (arrow keys, the pointer) touches the two rows involved, not the whole list:
+// the list isn't rebuilt under the pointer on every mouse move, and the row's own fade can play.
+// Under the pointer the list doesn't scroll itself (the row is already in view).
+function mark(follow = true) {
+  if (!wrap) return;
+  const list = wrap.querySelector('.pal-list'), next = list.querySelector(`[data-i="${sel}"]`);
+  for (const old of list.querySelectorAll('.is-sel')) if (old !== next) { old.classList.remove('is-sel'); old.setAttribute('aria-selected', 'false'); }
+  if (!next) return;
+  next.classList.add('is-sel'); next.setAttribute('aria-selected', 'true');
+  wrap.querySelector('.pal-input').setAttribute('aria-activedescendant', next.id);
+  if (follow) next.scrollIntoView({ block: 'nearest' });
 }
 
 function run(it) {
