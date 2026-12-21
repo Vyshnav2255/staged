@@ -108,7 +108,12 @@ export function modal({ title, body, actions = '', wide = false, side = false, o
     wrap.classList.add('is-closing');
     wrap.classList.remove('is-open');
     document.removeEventListener('keydown', onKey, true);
-    setTimeout(() => wrap.remove(), side ? MS.close + 80 : exitFallbackMs('slow'));
+    // gone as soon as it has finished leaving (the timer is only a fallback), so nothing invisible lingers over the page
+    const timer = setTimeout(() => wrap.remove(), side ? (reducedMotion() ? 0 : MS.close + 80) : exitFallbackMs('slow')); // with motion reduced a docked panel doesn't slide, so it doesn't wait either
+    box.addEventListener('transitionend', (e) => {
+      if (e.target !== box || e.propertyName !== (side ? 'transform' : 'opacity')) return;
+      clearTimeout(timer); wrap.remove();
+    });
     if (side) { if (docked === handle) docked = null; if (!swap) document.body.classList.remove('has-dock'); }
     if (!swap && prev && prev.focus && prev.isConnected) prev.focus();
     onClose && onClose();

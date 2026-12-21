@@ -141,7 +141,9 @@ export function pickEmoji(anchor, { current, type, suggested = [], onPick }) {
     pop.querySelector('.emo-none').hidden = any;
     at = -1; focusAt(0);
   });
-  const close = () => { pop.classList.add('is-out'); setTimeout(() => pop.remove(), exitFallbackMs('moderate')); removeEventListener('mousedown', outside, true); removeEventListener('keydown', esc_, true); anchor.focus?.(); };
+  // Gone as soon as its exit has played (the timer is only a fallback), and it stops taking clicks at once.
+  let shut = false;
+  const close = () => { if (shut) return; shut = true; pop.classList.add('is-out'); if (matchMedia('(prefers-reduced-motion: reduce)').matches) pop.remove(); pop.addEventListener('animationend', (e) => { if (e.target === pop) pop.remove(); }); setTimeout(() => pop.remove(), exitFallbackMs('moderate')); removeEventListener('mousedown', outside, true); removeEventListener('keydown', esc_, true); anchor.focus?.(); };
   const outside = (e) => { if (!pop.contains(e.target) && e.target !== anchor) close(); };
   const esc_ = (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
   setTimeout(() => { addEventListener('mousedown', outside, true); addEventListener('keydown', esc_, true); });
@@ -156,7 +158,7 @@ export function pickEmoji(anchor, { current, type, suggested = [], onPick }) {
   pop.addEventListener('mouseover', (e) => { const b = e.target.closest('.emo'); if (b) show(b); });
   pop.addEventListener('click', (e) => {
     const b = e.target.closest('.emo');
-    if (!b) return;
+    if (!b || shut || pop.querySelector('.emo.is-picked')) return; // one pick: a double click doesn't choose twice
     remember(b.dataset.e);
     b.classList.add('is-picked');
     setTimeout(() => { close(); onPick(b.dataset.e, b.dataset.t); }, 90);
