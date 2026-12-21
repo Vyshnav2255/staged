@@ -2751,18 +2751,20 @@ img.fe { display: inline-block; width: 1.2em; height: 1.2em; vertical-align: -.2
 .cmp-why summary { list-style: none; display: inline-flex; align-items: center; gap: 3px; cursor: pointer; font: 400 11px/1.3 Akt, ui-sans-serif, system-ui, sans-serif; color: var(--muted); }
 .cmp-why summary::-webkit-details-marker { display: none; }
 .cmp-why summary u { text-decoration-thickness: .5px; text-underline-offset: 3px; color: var(--ink-2); }
-.cmp-why summary svg { transition: transform .15s cubic-bezier(.22,1,.36,1); }
+.cmp-why summary svg { transition: transform var(--dur-quick) var(--ease-quick); }
 .cmp-why[open] summary svg { transform: rotate(180deg); }
 .cmp-why p { margin: 6px 0 2px; padding: 7px 9px; border-radius: 8px; background: var(--hover); font: 400 11.5px/1.4 Akt, ui-sans-serif, system-ui, sans-serif; color: var(--ink-2); white-space: normal; overflow-wrap: anywhere; }
 .cmp-why p + p { margin-top: 4px; }
 .cmp-item .cmp-why { grid-column: 2 / -1; margin-top: -4px; }
 .cmp-item[draggable="true"] .cmp-why { grid-column: 3 / -1; }
+/* Undo always sits at the right of the newest commit's first line, even when a Heads-up or warning row sits below it (it used to fall into the dot column and push the text right). */
+.cmp-item [data-cmp-undo] { grid-column: -2; grid-row: 1; align-self: start; }
 .cmp-srow { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .cmp-srow .cmp-subj { min-width: 0; }
 .cmp-mark { display: inline-flex; flex: none; color: var(--warn-ink); }
 .cmp-mark.is-soft { color: var(--muted); }
 .cmp-item.is-tied .cmp-dot { z-index: 1; }
-@media (prefers-reduced-motion: reduce) { .cmp-ghost.is-busy .cmp-ring::before { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .cmp-ghost.is-busy .cmp-ring::before { animation: none; } .cmp-why summary svg { transition: none; } }
 .cmp-foot .sp-sum { flex-basis: 100%; }
 
 /* Toasts (B1, user picked 2026-12-04): a dark pill with the icon in the type's colour.

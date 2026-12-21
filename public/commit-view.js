@@ -1018,7 +1018,7 @@ function paintPanel(animate = false) {
       const busy = P.fixing === c.sha + '|' + r.fix.path;
       const k = c.sha + '|' + r.fix.path, open = P.why.has(k);
       const part = r.fix.hunk ? `1 of ${r.fix.hunks} chunks` : 'Whole file';
-      return `<li class="cmp-ghost${busy ? ' is-busy' : ''}">
+      return `<li class="cmp-ghost${busy ? ' is-busy' : ''}" data-k="g:${esc(k)}#${esc(r.fix.hunk || '')}">
         <i class="cmp-ring" aria-hidden="true"></i>
         <span class="cmp-gmain"><span class="mono" title="${esc(r.fix.path)}">${esc(r.fix.path)}</span>${busy
           ? `<small>Adding to “${esc(c.subject)}”…</small>`
