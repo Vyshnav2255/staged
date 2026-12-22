@@ -35,8 +35,10 @@ export function openProjectSettings(repo, { learned, onChange } = {}) {
     const v = read(); v.formats = { ...(v.formats || {}) };
     if (b.dataset.style === 'auto') delete v.formats[repo]; else v.formats[repo] = b.dataset.style;
     write(v);
-    m.el.querySelector('[data-ps]').innerHTML = body();
-    m.el.querySelector(`[data-style="${b.dataset.style}"]`)?.focus();
+    // Only the pick changes, so only aria-checked does: the dots keep their elements and ease from one
+    // to the other (drawing the list again made them snap), and the focus stays where it is.
+    for (const o of m.el.querySelectorAll('[data-style]')) o.setAttribute('aria-checked', String(o === b));
+    b.focus();
     onChange?.(b.dataset.style);
   });
   return m;
