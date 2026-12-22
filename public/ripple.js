@@ -22,6 +22,7 @@ export function pixelCharge(btn, holdMs = 1200) {
 
   let p = 0, from = 0, to = 1, t0 = performance.now(), dur = holdMs, ease = easeIn, raf = 0, flash = 0, gone = false;
   const draw = (now) => {
+    if (!cv.isConnected) return; // the button was redrawn or removed: stop, don't keep painting a canvas nobody sees
     const k = Math.min(1, (now - t0) / dur);
     p = from + (to - from) * ease(k);
     const f = p * (cols + EDGE); // the front, in columns
@@ -38,7 +39,8 @@ export function pixelCharge(btn, holdMs = 1200) {
       }
     }
     if (gone) { if (fl > 0) raf = requestAnimationFrame(draw); return; }
-    if (k < 1 || to === 1) raf = requestAnimationFrame(draw);
+    // full and still held: the picture no longer changes, so the loop rests until drain() or done() starts it again
+    if (k < 1) raf = requestAnimationFrame(draw);
     else if (to === 0) cv.remove();
   };
   raf = requestAnimationFrame(draw);
