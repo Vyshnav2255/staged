@@ -18,7 +18,7 @@
     "remove": "node server.mjs --uninstall",
     "plan": "node server.mjs plan",
     "release": "node release.mjs",
-    "test": "node --test test/engine.test.mjs test/package.test.mjs"
+    "test": "node --test test/engine.test.mjs test/package.test.mjs test/pushes.test.mjs test/statement.test.mjs test/home-week.test.mjs"
   },
   "engines": {
     "node": ">=18"
