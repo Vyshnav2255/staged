@@ -104,7 +104,6 @@ The main command sits in the deck and the rest are under **More commands**. Add 
 | --- | --- |
 | **Home** | This week against last week, your streak, what's **waiting on you** and six months of activity. |
 | **Overview** | The codebase at a glance (languages, frameworks, package manager, license), then weekly drops with *Copy notes* for release notes. |
-| **Features** | Changes grouped by the part of the project they touched, each with a month-by-month *story*. |
 | **Releases** | Commits between tags, with *New release* (publishes a GitHub Release) and *Changelog*. |
 | **Tree** | Every branch, merge and tag as lanes. Hover a commit to light up its history. |
 | **Health** | Site weight per week, plus heavy images and videos with a **Shrink** button. See [Shrink images and videos](#shrink-images-and-videos). |
