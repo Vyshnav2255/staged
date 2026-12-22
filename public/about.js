@@ -74,6 +74,10 @@ function draw() {
   const v = ctx.version || '';
   const mark = (px) => MARK.replace('width="22" height="22"', `width="${px}" height="${px}"`);
   const notes = v ? `${REPO}/releases/tag/v${esc(v)}` : `${REPO}/releases`;
+  // The app mounts this page on every render (coming back to the window is one). The card only changes with
+  // the version, so one that is already up stays: its engraved stamp is costly to draw a second time.
+  if (host.__v === v && host.firstElementChild?.classList.contains('ab')) return;
+  host.__v = v;
   host.innerHTML = `<div class="ab">
     <article class="ab-note">
       <div class="ab-body">
