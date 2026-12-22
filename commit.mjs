@@ -5615,18 +5615,33 @@ export function commitRoutes({ git, makeAreaFn, repoDir, listRepos, onCommitted,
       await Promise.all(repos.map(async (repo) => {
         const name = repo.name || path.basename(repo.dir || '');
         const refs = (await git(repo.dir, ['for-each-ref', '--format=%(refname)', 'refs/remotes']).catch(() => '')).split('\n').filter((r) => r && !r.endsWith('/HEAD'));
+        const logs = new Map();
         for (const ref of refs) {
           const log = (await git(repo.dir, ['reflog', 'show', '--date=unix', '--format=%H%x1f%gd%x1f%gs', ref, '--']).catch(() => '')).split('\n').filter(Boolean).map((l) => {
             const [sha, gd, gs] = l.split('\x1f');
             return { sha, at: +((gd.match(/@\{(\d+)\}/) || [])[1] || 0), what: gs || '' };
           });
+          // The oldest entry doesn't show what the branch was before it, but git's log file does
+          // (all zeros when the branch was new).
+          if (log.length) {
+            const file = (await git(repo.dir, ['rev-parse', '--git-path', `logs/${ref}`]).catch(() => '')).trim();
+            const was = file ? (await fs.promises.readFile(path.resolve(repo.dir, file), 'utf8').catch(() => '')).split(' ')[0] : '';
+            if (!/^0*$/.test(was)) log.push({ sha: was, at: 0, what: '' });
+          } else log.push({ sha: (await git(repo.dir, ['rev-parse', ref]).catch(() => '')).trim(), at: 0, what: '' });
+          logs.set(ref, log);
+        }
+        for (const [ref, log] of logs) {
           for (let i = 0; i < log.length; i++) {
             const e = log[i];
             if (e.at < since || !/update by push/.test(e.what)) continue;
             const prev = log[i + 1]?.sha;
-            const range = prev ? `${prev}..${e.sha}` : e.sha;
-            const n = +(await git(repo.dir, ['rev-list', '--count', range]).catch(() => '0')).trim() || 0;
-            const stat = prev ? await git(repo.dir, ['diff', '--shortstat', prev, e.sha]).catch(() => '') : '';
+            // New to the remote: not on this branch before, nor on any other branch at that moment.
+            // Branches pushed together share a second, so the first by name gets the commits they share.
+            const others = [...logs].filter(([r]) => r !== ref).map(([r, l]) => l.find((x) => x.at < e.at || (x.at === e.at && r < ref))?.sha).filter(Boolean);
+            const n = +(await git(repo.dir, ['rev-list', '--count', e.sha, '--not', ...(prev ? [prev] : []), ...others]).catch(() => '0')).trim() || 0;
+            // A new branch is measured from where it left the others, or from nothing in a new repo.
+            const base = prev || (others.length && (await git(repo.dir, ['merge-base', e.sha, ...others]).catch(() => '')).trim()) || '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
+            const stat = await git(repo.dir, ['diff', '--shortstat', base, e.sha]).catch(() => '');
             const num = (re) => +((stat.match(re) || [])[1] || 0);
             pushes.push({ at: e.at * 1000, repo: name, branch: ref.replace(/^refs\/remotes\//, ''), n, files: num(/(\d+) files? changed/), add: num(/(\d+) insertions?/), del: num(/(\d+) deletions?/), sha: e.sha });
           }
