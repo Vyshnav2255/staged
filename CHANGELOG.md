@@ -2,6 +2,54 @@
 
 All notable changes to staged.
 
+## v1.4.0 · 24 Dec 2026
+
+### New
+- Added a fold that opens and shuts in place
+- Changed “Repo weight” to “Page assets”
+- Added live from to run
+- Checked the restart and version after an update
+- Redesigned the Tree
+- Named thin commits from the comment above the change
+- Added the update curtain closing interaction
+
+### Design
+- Eased the message style pick in Project settings
+- Kept Undo beside the newest commit in the cart
+- Eased the branch menu to its real height
+- Closed the emoji picker and modals as soon as they finish leaving
+- Moved the ⌘K selection without rebuilding the list
+- Kept the README page in place when the app redraws
+- Smoothed toast enter and exit
+- Grew the release line in instead of popping it
+- Refined animations and transitions in 16 places
+- Kept Settings still while it redraws
+- Folded Codebase and Page assets as one row during search
+- Smoothed the cart redraw and file dragging
+- Carried a spring’s speed into the next animation
+- Smoothed opening and closing in the sidebar and release rows
+- Simplified release rows in the Tree
+
+### Fixes
+- Counted each push's new commits once across branches
+- Kept focus in the GitHub form and a steady wait spinner
+- Kept your other README edits out of release commits
+- Kept picked chunks after a refresh
+
+### Performance
+- Rested the pixel charge once its picture stops changing
+- Kept the About card up instead of redrawing its stamp
+- Moved the wheel listener off the page so scrolling never waits
+- Improved commit grouping and naming
+
+### Maintenance
+- Removed the Features row from the README
+- Redrew the commit cards in place instead of rebuilding them
+- Reworked how pages redraw
+
+### Other
+- Updated audio in sfx
+
 ## v1.3.2 · 15 Dec 2026
 
 ### New
