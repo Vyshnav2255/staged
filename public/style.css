@@ -2333,10 +2333,7 @@ body:has(.hx) .head-meta, body:has(.hx) .head-meta .home-date { font-family: "Ak
 .side-compact .repo-end.is-live { color: var(--logo-2); }
 .side-compact .repo-end .rl-tri { margin-right: 1px; }
 .side-compact .repo[aria-current="true"], .side-compact .side-link[aria-current="true"] { background: #1c1917; }
-.side-compact .repo[aria-current="true"]::before { content: ""; position: absolute; left: 0; top: 9px; bottom: 9px; width: 3px; border-radius: 0 2px 2px 0; background: var(--logo-1); }
 .side-compact .repo-list > .side-sec { padding-top: 12px; }
-.side-compact .side-link[aria-current="true"] { position: relative; }
-.side-compact .side-link[aria-current="true"]::before { content: ""; position: absolute; left: 0; top: 9px; bottom: 9px; width: 3px; border-radius: 0 2px 2px 0; background: var(--logo-1); }
 
 /* Smaller switch, leaf green (#4cbb6c, --logo-2) when on. 36 x 20, 16px knob. */
 .switch { width: 36px; height: 20px; }
