@@ -122,7 +122,7 @@ function renderSidebar() {
     <button class="repo is-home" data-home aria-current="${state.repo === 'all' && !GLOBAL_VIEWS.includes(state.view)}">
       <span class="repo-name"><span class="repo-host">${icon('Home01', 14)}</span><span class="repo-label">Home</span></span>
     </button>
-    <div class="side-sec"><span class="side-sec-h">Repos</span>${repos.length > 6 ? `<label class="side-filter">${icon('Search01', 13)}<input id="repoFilter" type="search" placeholder="Filter" value="${esc(state.sideQ || '')}" autocomplete="off" spellcheck="false" aria-label="Filter repos"></label>` : ''}</div>`;
+    <div class="side-sec">${repos.length > 6 ? `<label class="side-filter is-label"><input id="repoFilter" type="search" placeholder="Repos" value="${esc(state.sideQ || '')}" autocomplete="off" spellcheck="false" aria-label="Find a repo" title="Find a repo">${icon('Search01', 13)}</label>` : '<span class="side-sec-h">Repos</span>'}</div>`;
   for (const r of repos) {
     const meta = r.last ? ago(r.last) : 'no commits';
     const hide = state.sideQ && !r.name.toLowerCase().includes(state.sideQ.toLowerCase());

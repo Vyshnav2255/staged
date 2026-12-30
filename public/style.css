@@ -2904,6 +2904,13 @@ html.upd-on .shell { visibility: hidden; }
 .pr-btn.is-stop { color: #dc2626; }
 .pr-btn:active:not(:disabled) { transform: scale(.96); }
 
+/* Sidebar: with enough repos to search, the "Repos" label is the search field. No box, type over the word. */
+.side .side-filter.is-label { width: 100%; height: 22px; padding: 0; gap: 8px; border: 0; border-radius: 0; background: none; box-shadow: none; cursor: text; }
+.side .side-filter.is-label input { font-size: 12px; font-weight: 500; }
+.side .side-filter.is-label input::placeholder { color: var(--muted); opacity: 1; }
+.side .side-filter.is-label svg { flex: none; }
+.side .side-filter.is-label:focus-within { box-shadow: 0 1px 0 var(--muted); }
+
 /* Home's Activity pixels match the "Waiting on you" field: 9px cells, 2px apart, greens only (no lime). */
 .hx-heat .hm-months { grid-template-columns: repeat(26, 9px); }
 .hx-heat .hm { grid-auto-columns: 9px; grid-template-rows: repeat(7, 9px); }
