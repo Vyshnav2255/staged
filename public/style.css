@@ -279,7 +279,6 @@ html { overscroll-behavior: none; }
 .muted { color: var(--muted); }
 .a { color: var(--add); }
 .d { color: var(--del); }
-
 .btn-primary {
   display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 14px; border-radius: 8px; border: 0;
   background: var(--ink); color: var(--bg); font-weight: 500; font-size: 13px; cursor: pointer; white-space: nowrap;
@@ -354,7 +353,6 @@ html { overscroll-behavior: none; }
 .check-row { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink-2); margin-bottom: 12px; }
 .warn-list { margin: 8px 0; padding-left: 18px; }
 .warn-list li { margin: 3px 0; }
-
 /* ---------- modal & drawer ---------- */
 .modal.is-wide { width: min(760px, 100%); }
 .modal-wrap.is-open .modal { transform: none; opacity: 1; }
@@ -477,13 +475,6 @@ html { overscroll-behavior: none; }
 
 /* ---------- today & recap ---------- */
 
-
-
-
-
-
-
-
 /* ---------- releases & story ---------- */
 .rel-panel { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); padding: 14px 16px; margin-bottom: 24px; }
 .rel-panel .muted { font-size: 13px; margin-top: 2px; }
@@ -596,7 +587,6 @@ html { overscroll-behavior: none; }
 .head-meta span .ic { vertical-align: -2px; margin-right: 1px; }
 .modal-x { width: 28px; height: 28px; border: 0; background: none; display: grid; place-items: center; }
 [data-dismiss] { display: inline-grid; place-items: center; }
-
 /* hidden always wins over component display rules */
 [hidden] { display: none !important; }
 /* a touch heavier than Hugeicons' default 1.5 */
@@ -658,22 +648,8 @@ html { overscroll-behavior: none; }
 .home-head .home-stmt { margin-left: auto; color: var(--ink-2); }
 .home-head .home-stmt .ic { color: var(--muted); }
 
-
-
-
-
-
-
-
-
-
-
-
 .home-dot { display: inline-block; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--muted); align-self: center; }
 .home-dot.is-dirty { background: var(--t-ui); } .home-dot.is-ahead { background: var(--logo-2); } .home-dot.is-behind { background: var(--t-feature); }
-
-
-
 
 .home-clear { display: flex; align-items: center; gap: 8px; padding: 14px 16px; border: 1px dashed var(--line-strong); border-radius: var(--radius); color: var(--ink-2); }
 .home-clear .ic { color: var(--logo-2); }
@@ -793,7 +769,6 @@ a.brand:focus-visible { outline: 2px solid var(--logo-2); outline-offset: 2px; }
 
 /* Banner */
 .cm-banner { display: flex; align-items: center; gap: 10px; padding: 10px 12px; margin-bottom: 16px; border-radius: 9px; background: var(--surface); border: 1px solid var(--line); transition: border-color .2s ease; }
-
 /* ---------- v0.4: settings ---------- */
 .side-links { display: flex; flex-direction: column; gap: 2px; margin-top: 8px; }
 .side-links .side-link { margin: 0; }
@@ -1066,7 +1041,6 @@ button:focus-visible, select:focus-visible, a:focus-visible { outline: 2px solid
 .modal-foot .btn-primary, .modal-foot .text-btn.bordered { min-height: 36px; }
 .cm-subject input, .cm-msg textarea, .field input, .field textarea { box-shadow: var(--well); }
 .cm-subject input:focus-visible, .cm-msg textarea:focus-visible, .field input:focus-visible, .field textarea:focus-visible { outline: 2px solid color-mix(in srgb, var(--ink) 48%, var(--logo-2)); outline-offset: 1px; }
-
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) .modal-wrap.is-open, :root:not([data-theme="light"]) .pal-wrap.is-open { background: rgb(0 0 0 / .82); }
 }
@@ -1079,7 +1053,7 @@ button:focus-visible, select:focus-visible, a:focus-visible { outline: 2px solid
 }
 
 /* Tactile refinement: crisp surface lift, clear keyboard focus and consistent press feedback. */
-:root:not([data-theme="dark"]) {
+:root {
   --raise: 0 0 0 1px rgb(12 10 9 / .07), 0 1px 2px rgb(12 10 9 / .12), 0 3px 4px -2px rgb(12 10 9 / .08);
   --raise-lg: 0 0 0 1px rgb(12 10 9 / .08), 0 1px 2px rgb(12 10 9 / .12), 0 4px 8px -4px rgb(12 10 9 / .16);
   --btn: 0 0 0 1px rgb(12 10 9 / .08), 0 1px 2px rgb(12 10 9 / .12);
@@ -1129,7 +1103,6 @@ button:focus-visible, select:focus-visible, a:focus-visible { outline: 2px solid
 .cm-menu button { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 10px; align-items: center; text-align: left; border: 0; background: none; font: inherit; font-size: 13px; color: var(--ink); padding: 7px 8px; border-radius: 8px; cursor: pointer; }
 .cm-menu button span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cm-menu button:is(:hover, :focus-visible) { background: var(--hover); outline: 0; }
-
 /* Commit side panel: docked on the right, the page stays usable beside it. */
 .cmp { position: fixed; z-index: 30; top: 0; right: 0; bottom: 0; width: 360px; display: flex; flex-direction: column; background: var(--surface); border-left: .5px solid var(--line-strong); }
 .cmp.is-leaving { pointer-events: none; } /* the slide out runs from paintPanel (commit-view.js), from wherever the panel is */
@@ -1201,7 +1174,6 @@ body.has-cmp .glance, body.has-cmp #pushBtn, body.has-cmp #meta .is-ahead { disp
 @media (max-width: 1179px) { .cmp { box-shadow: var(--raise-lg); } }
 }
 @media (prefers-reduced-motion: reduce) { .cmp, .cmp-item, .cmp-dot, .cmp-dot::before { animation: none !important; } .cmp-dot.is-busy::before { animation: spin 1.6s linear infinite !important; } }
-
 
 /* Declutter pass: a ⋯ menu per commit, quieter rows, one Copy notes, leaner Home and Health. */
 .cm-menu-ic { display: grid; place-items: center; color: var(--muted); }
@@ -1353,8 +1325,7 @@ body.has-cmp .glance, body.has-cmp #pushBtn, body.has-cmp #meta .is-ahead { disp
 
 /* ---------- commit screen v2 (2026-11-18): a soft ground, raised cards, one black action ---------- */
 :root { --dash: 1px dashed var(--line-strong); --logo-1: #c4e35a; --logo-2: #4cbb6c; --logo-box: #1f9a6a; --bg: #fafaf9; --surface: #ffffff; --control-raised: var(--surface); --hover: #f5f5f4; --line: #e7e5e4; --line-strong: #d6d3d1; --ink: #0c0a09; --ink-2: #57534e; --muted: #78716c; --grid: #e7e5e4; --add: #15803d; --del: #b91c1c; --t-feature: #2563eb; --t-ui: #f97316; --t-fix: #10b981; --t-perf: #f59e0b; --t-refactor: #f472b6; --t-other: #d6d3d1; --radius: 10px; --motion-fast-duration: 80ms; --motion-fast-exit-duration: 60ms; --motion-moderate-duration: 160ms; --motion-moderate-exit-duration: 120ms; --motion-slow-duration: 240ms; --motion-slow-exit-duration: 160ms; --ease-spring-fast: cubic-bezier(.22, 1, .36, 1); --ease-spring-moderate: cubic-bezier(.22, 1, .36, 1); --ease-spring-slow: cubic-bezier(.34, 1.08, .64, 1); --lane-0: #57534e; --shadow: 0 10px 40px rgb(0 0 0 / .12), 0 2px 6px rgb(0 0 0 / .05); color-scheme: light; --hi: rgb(255 255 255 / .9); --edge: rgb(12 10 9 / .06); --raise: 0 0 0 1px rgb(12 10 9 / .07), 0 1px 2px rgb(12 10 9 / .08), 0 3px 4px -2px rgb(12 10 9 / .12); --raise-lg: 0 0 0 1px rgb(12 10 9 / .08), 0 1px 2px rgb(12 10 9 / .10), 0 4px 8px -4px rgb(12 10 9 / .16); --btn: 0 0 0 1px rgb(12 10 9 / .08), 0 1px 2px rgb(12 10 9 / .12); --btn-press: inset 0 1px 2px rgb(12 10 9 / .14), 0 0 0 1px rgb(12 10 9 / .06); --btn-ink: 0 0 0 1px var(--surface); --ink-sheen: none; --well: inset 0 1px 2px rgb(12 10 9 / .06), inset 0 0 0 .5px rgb(12 10 9 / .02); --ease-out: cubic-bezier(0.23, 1, 0.32, 1); --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1); --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1); --cm-ground: #f5f5f4; --cm-card: 0 0 0 1px rgb(12 10 9 / .07), 0 1px 2px rgb(12 10 9 / .10), 0 3px 4px -2px rgb(12 10 9 / .06); }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --cm-ground: var(--bg); --cm-card: 0 0 0 .5px var(--line-strong), 0 1px 2px rgb(0 0 0 / .5), 0 3px 4px -2px rgb(0 0 0 / .4); } }
-:root[data-theme="dark"] { --hi: rgb(255 255 255 / .05); --edge: rgb(0 0 0 / .4); --ink-sheen: linear-gradient(rgb(255 255 255 / .0), rgb(0 0 0 / .06)); --well: inset 0 1px 3px rgb(0 0 0 / .45); --raise: 0 0 0 .5px var(--line-strong), 0 1px 2px rgb(0 0 0 / .5), 0 3px 4px -2px rgb(0 0 0 / .4); --raise-lg: 0 0 0 .5px var(--line-strong), 0 1px 2px rgb(0 0 0 / .5), 0 4px 8px -4px rgb(0 0 0 / .5); --btn: 0 0 0 .5px var(--line-strong), 0 1px 2px rgb(0 0 0 / .5); --btn-press: inset 0 1px 3px rgb(0 0 0 / .5), 0 0 0 .5px var(--line-strong); --btn-ink: 0 0 0 .5px var(--ink), 0 1px 2px rgb(0 0 0 / .5); --cm-ground: var(--bg); --cm-card: 0 0 0 .5px var(--line-strong), 0 1px 2px rgb(0 0 0 / .5), 0 3px 4px -2px rgb(0 0 0 / .4); }
+
 body:has(.cm-list) { background: var(--cm-ground); }
 
 .btn-secondary { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px 0 10px; border-radius: 8px; border: 0; background: var(--control-raised); color: var(--ink); box-shadow: var(--btn); font: inherit; font-size: 13px; font-weight: 500; letter-spacing: -.01em; cursor: pointer; white-space: nowrap; transition: transform .15s cubic-bezier(.23, 1, .32, 1), background-color .15s ease; }
@@ -1731,8 +1702,6 @@ button.rn-lab-main { cursor: pointer; width: max-content; max-width: 100%; borde
 .ab-addr .go { margin-left: auto; color: var(--muted); }
 .ab-addr small { margin-left: auto; font: 500 10.5px/1 'Geist Mono', ui-monospace, monospace; color: var(--muted); }
 .ab-addr a:hover, .ab-addr button:hover { color: var(--ink); background: linear-gradient(90deg, color-mix(in srgb, var(--logo-1) 14%, transparent), transparent 70%); }
-:root[data-theme="dark"] .ab { --coffee: #d9a45f; }
-:root[data-theme="dark"] .ab-pmark { color: #e7e5e4; opacity: .5; mix-blend-mode: normal; }
 
 /* ---------- press feedback, page transitions and search (2026-11-23) ----------
    One press rule for the whole app: small controls dip to 97% with a quick spring back; rows, list
@@ -2038,9 +2007,6 @@ svg.mix, svg.group-mix { border-radius: 2px; overflow: hidden; }
 .sp-sum .text-btn { flex: none; height: 26px; white-space: nowrap; background: var(--surface); }
 .sp-sum.is-ok { animation: sp-ok-in var(--dur-quick) var(--ease-quick); }
 @keyframes sp-ok-in { from { opacity: 0; transform: translateY(4px); } }
-:root[data-theme="dark"] :is(.sp-pill.is-risk, .sp-why) { color: #fbbf24; }
-:root[data-theme="dark"] .sp-why.is-note { color: var(--muted); }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) :is(.sp-pill.is-risk, .sp-why) { color: #fbbf24; } :root:not([data-theme="light"]) .sp-why.is-note { color: var(--muted); } }
 
 /* Overview tiles are back (user asked 2026-11-25): Commits, Lines changed, Features shipped, Repo weight. */
 .stat-delta.heavier { color: var(--del); }
@@ -2054,9 +2020,8 @@ svg.mix, svg.group-mix { border-radius: 2px; overflow: hidden; }
 .bar.is-fill { --bar-h: 8px; }
 .bar.is-fill > i { flex: none; width: 0; min-width: 0; border-radius: 999px; transition: width 2.2s cubic-bezier(.1, .7, .3, 1); }
 /* Card edges (user picked A, 2026-11-26): a crisp hairline ring and a very soft lift, no blur on the edge itself. Light theme only. */
-@media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) { --raise: 0 0 0 .5px rgb(12 10 9 / .16), 0 1px 1px rgb(12 10 9 / .04), 0 2px 6px -3px rgb(12 10 9 / .08); } }
-:root[data-theme="light"] { --raise: 0 0 0 .5px rgb(12 10 9 / .16), 0 1px 1px rgb(12 10 9 / .04), 0 2px 6px -3px rgb(12 10 9 / .08); }
-@media (prefers-color-scheme: dark) { :root[data-theme="light"] { --raise: 0 0 0 .5px rgb(12 10 9 / .16), 0 1px 1px rgb(12 10 9 / .04), 0 2px 6px -3px rgb(12 10 9 / .08); } }
+:root { --raise: 0 0 0 .5px rgb(12 10 9 / .16), 0 1px 1px rgb(12 10 9 / .04), 0 2px 6px -3px rgb(12 10 9 / .08); }
+
 /* One card edge everywhere (user asked 2026-11-26): every card, tile and panel takes its edge from var(--raise),
    a crisp hairline ring with a soft lift. Don't give a card its own border or shadow; use this. */
 .cm-card { --cm-card: var(--raise); }
@@ -2132,14 +2097,7 @@ a.dp-s:hover { text-decoration: underline; text-underline-offset: 3px; text-deco
    Every edge is a .5px hairline. Raised things (cards, panels, menus, buttons) add only a soft lift
    below it; sunken things (inputs, search, tabs track) are a hairline with no blurred inner shadow.
    No doubled 1px rings, no 1px border + shadow on the same element. */
-@media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) {
-  --btn: 0 0 0 .5px rgb(12 10 9 / .18), 0 1px 1px rgb(12 10 9 / .05);
-  --btn-press: inset 0 1px 1px rgb(12 10 9 / .08), 0 0 0 .5px rgb(12 10 9 / .16);
-  --raise-lg: 0 0 0 .5px rgb(12 10 9 / .16), 0 1px 1px rgb(12 10 9 / .04), 0 8px 18px -8px rgb(12 10 9 / .16);
-  --well: inset 0 0 0 .5px rgb(12 10 9 / .16);
-  --cm-card: var(--raise);
-} }
-:root[data-theme="light"] {
+:root {
   --btn: 0 0 0 .5px rgb(12 10 9 / .18), 0 1px 1px rgb(12 10 9 / .05);
   --btn-press: inset 0 1px 1px rgb(12 10 9 / .08), 0 0 0 .5px rgb(12 10 9 / .16);
   --raise-lg: 0 0 0 .5px rgb(12 10 9 / .16), 0 1px 1px rgb(12 10 9 / .04), 0 8px 18px -8px rgb(12 10 9 / .16);
@@ -2555,8 +2513,7 @@ body:has(.hx) .head-meta, body:has(.hx) .head-meta .home-date { font-family: "Ak
 @keyframes gh-spin { to { transform: rotate(360deg); } }
 .gh-problem { display: flex; gap: 6px; margin: 0 8px; font-size: 12px; line-height: 1.4; color: #b45309; }
 .gh-problem .ic { flex: none; margin-top: 2px; }
-:root[data-theme="dark"] .gh-problem { color: #fbbf24; }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .gh-problem { color: #fbbf24; } }
+
 .gh-foot { justify-content: space-between; }
 .gh-foot a.text-btn { text-decoration: none; }
 .gh-first { display: flex; align-items: flex-start; gap: 8px; margin: 0 8px; font-size: 12.5px; line-height: 1.4; color: var(--ink-2); cursor: pointer; }
@@ -2600,8 +2557,7 @@ body:has(.hx) .head-meta, body:has(.hx) .head-meta .home-date { font-family: "Ak
    over off-register inks (lime, mid green, halftone dots) with paper grain.
    Drawings: empty-art.js. Patterns and grain filter: the hidden defs in index.html. */
 :root { --e-key: #14724d; --e-lime: #c4e35a; --e-green: #4cbb6c; --e-dot: #14724d; --e-dot2: #4cbb6c; --e-paper: #fff; }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --e-key: #c4e35a; --e-lime: #14724d; --e-green: #1f9a6a; --e-dot: #4cbb6c; --e-dot2: #1f9a6a; --e-paper: #1c1917; } }
-:root[data-theme="dark"] { --e-key: #c4e35a; --e-lime: #14724d; --e-green: #1f9a6a; --e-dot: #4cbb6c; --e-dot2: #1f9a6a; --e-paper: #1c1917; }
+
 .ink-art { display: block; width: 160px; height: 120px; margin: 0 auto 8px; overflow: visible; font: 500 9px/1 var(--mono-font, "Geist Mono"), ui-monospace, monospace; }
 .ink-art.mini { width: 28px; height: 28px; margin: 0; }
 .ink-art * { stroke: none; fill: none; }
@@ -2620,8 +2576,7 @@ body:has(.hx) .head-meta, body:has(.hx) .head-meta .home-date { font-family: "Ak
 .ht-dot { fill: var(--e-dot); } .hl-dot { fill: var(--e-dot2); }
 .ink-art text { fill: var(--e-key); font-weight: 500; } .ink-art text.bd { font-weight: 700; } .ink-art text.lt { opacity: .6; }
 .ink-art text.st { font-size: 9.5px; font-weight: 700; letter-spacing: .08em; }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .ink-art .ink { mix-blend-mode: normal; filter: none; } }
-:root[data-theme="dark"] .ink-art .ink { mix-blend-mode: normal; filter: none; }
+
 .ink-art .m-needle { transform-origin: 80px 72px; transform: rotate(-60deg); }
 .ink-art .m-sway { transform-origin: 58px 62px; transform: rotate(5deg); }
 @media (prefers-reduced-motion: no-preference) {
@@ -2731,8 +2686,7 @@ img.fe { display: inline-block; width: 1.2em; height: 1.2em; vertical-align: -.2
 
 /* Cart: a file a commit needs sits just above it as a ghost row, tied to it by a dashed line. */
 :root { --warn-ink: #d97706; }
-:root[data-theme="dark"] { --warn-ink: #fbbf24; }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --warn-ink: #fbbf24; } }
+
 .cmp-ghost { position: relative; display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 5px 10px; border-radius: 10px; }
 .cmp-ghost::after { content: ""; position: absolute; left: 19.5px; top: 50%; bottom: -17px; border-left: 1px dashed var(--line-strong); pointer-events: none; }
 .cmp-ghost:has(+ .cmp-item)::after { bottom: -21px; }
@@ -2770,8 +2724,7 @@ img.fe { display: inline-block; width: 1.2em; height: 1.2em; vertical-align: -.2
 /* Toasts (B1, user picked 2026-12-04): a dark pill with the icon in the type's colour.
    success = brand green, error = red, warning = amber, info = sky, neutral/busy = stone. */
 :root { --t-pill: #0c0a09; --t-pill-line: #0c0a09; --t-pill-ink: #fafaf9; --t-pill-btn: #292524; --t-pill-btn-hover: #44403c; --t-pill-muted: #a8a29e; }
-:root[data-theme="dark"] { --t-pill: #292524; --t-pill-line: #44403c; --t-pill-btn: #44403c; --t-pill-btn-hover: #57534e; }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --t-pill: #292524; --t-pill-line: #44403c; --t-pill-btn: #44403c; --t-pill-btn-hover: #57534e; } }
+
 .toast, .toast.has-action, .toast.is-busy {
   display: flex; align-items: flex-start; gap: 9px; max-width: min(460px, calc(100vw - 32px)); width: max-content;
   padding: 9px 14px 9px 12px; border-radius: 12px; overflow: hidden;
