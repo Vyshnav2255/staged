@@ -6,7 +6,7 @@ import { mountCommit, prefetchChanges, refreshCommit, setPanelRoute, openPanel, 
 import { mountTree, prefetchTree } from './tree.js';
 import { bar } from './bar.js';
 import { mountKinds, openMedia } from './health.js';
-import { mountHome, homeHeadline, homeSkeleton } from './today.js';
+import { mountHome, homeHeadline, homeSkeleton, showWeek, homePushed } from './today.js';
 import { mountReadme } from './readme.js';
 import { mountAbout } from './about.js';
 import { mountSettings } from './settings.js';
@@ -828,7 +828,7 @@ function renderNow() {
   lastPlace = state.repo + '|' + state.view;
   renderSidebar();
   renderHeader();
-  { const r = state.data.repos.find((x) => x.name === state.repo); setPanelRoute({ repo: state.repo, view: state.view, remote: r?.remote || '', provider: r?.provider || '' }, () => { refreshRepoState(); load(false); }); }
+  { const r = state.data.repos.find((x) => x.name === state.repo); setPanelRoute({ repo: state.repo, view: state.view, remote: r?.remote || '', provider: r?.provider || '' }, () => { homePushed(); refreshRepoState(); load(false); }); }
   const v = state.view;
   const main = document.querySelector('.main');
   for (const x of VIEWS) main.classList.toggle('is-' + x, x === v);
@@ -1004,7 +1004,7 @@ initPalette((q) => {
   const repos = state.data ? state.data.repos : [];
   const goRepo = (name, view) => () => { state.repo = name; if (view) state.view = view; else if (GLOBAL_VIEWS.includes(state.view)) state.view = 'week'; state.repoState = null; render(); refreshRepoState(); scrollTo({ top: 0 }); };
   items.push({ group: 'Go to', label: 'Home', hint: 'what is waiting, across every repo', run: goHome });
-  items.push({ group: 'Actions', label: "Print this week's statement", hint: 'every push this week, added up', run: () => setTimeout(openStatement, 200) });
+  items.push({ group: 'Actions', label: "Open this week's statement", hint: 'every push this week, added up', run: () => setTimeout(() => (isHome() ? showWeek() : openStatement()), 200) });
   items.push({ group: 'Actions', label: soundOn() ? 'Turn sounds off' : 'Turn sounds on', hint: 'commit and push sounds', run: () => { setSound(!soundOn()); toast(soundOn() ? 'Sounds on' : 'Sounds off'); } });
   items.push({ group: 'Go to', label: 'Settings', hint: 'Repos, sound, updates', run: () => openSettings() });
   items.push({ group: 'Actions', label: "What's new", hint: 'what changed in this version', run: () => setTimeout(openNotes, 200) });

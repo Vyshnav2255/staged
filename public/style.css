@@ -254,6 +254,7 @@ html { overscroll-behavior: none; }
 .muted { color: var(--muted); }
 .a { color: var(--add); }
 .d { color: var(--del); }
+
 .btn-primary {
   display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 14px; border-radius: 8px; border: 0;
   background: var(--ink); color: var(--bg); font-weight: 500; font-size: 13px; cursor: pointer; white-space: nowrap;
@@ -302,7 +303,6 @@ html { overscroll-behavior: none; }
 .cm-repo:hover { background: var(--hover); }
 .cm-repo .ic { color: var(--muted); }
 
-
 /* ---------- shared bits ---------- */
 .chip { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; line-height: 18px; padding: 0 6px; border-radius: 6px; border: 1px solid var(--line); color: var(--ink-2); white-space: nowrap; background: var(--surface); }
 .chip.is-bad { color: var(--del); border-color: color-mix(in srgb, var(--del) 35%, var(--line)); }
@@ -328,6 +328,7 @@ html { overscroll-behavior: none; }
 .check-row { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink-2); margin-bottom: 12px; }
 .warn-list { margin: 8px 0; padding-left: 18px; }
 .warn-list li { margin: 3px 0; }
+
 /* ---------- modal & drawer ---------- */
 .modal.is-wide { width: min(760px, 100%); }
 .modal-wrap.is-open .modal { transform: none; opacity: 1; }
@@ -350,7 +351,6 @@ html { overscroll-behavior: none; }
 .md-view li::before { content: ''; position: absolute; left: 1px; top: .6em; width: 5px; height: 5px; border-radius: 50%; background: var(--line-strong); }
 .md-view code { font-size: .92em; padding: 1px 4px; border-radius: 4px; background: var(--hover); }
 .md-view a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
-
 
 /* ---------- commit: chunks, emoji, review ---------- */
 .cm-chunk.is-off { opacity: .5; }
@@ -549,6 +549,7 @@ html { overscroll-behavior: none; }
 .head-meta span .ic { vertical-align: -2px; margin-right: 1px; }
 .modal-x { width: 28px; height: 28px; border: 0; background: none; display: grid; place-items: center; }
 [data-dismiss] { display: inline-grid; place-items: center; }
+
 /* hidden always wins over component display rules */
 [hidden] { display: none !important; }
 /* a touch heavier than Hugeicons' default 1.5 */
@@ -585,7 +586,6 @@ html { overscroll-behavior: none; }
 .upd-group li::before { content: ''; position: absolute; left: 1px; top: .6em; width: 5px; height: 5px; border-radius: 50%; background: var(--line-strong); }
 .upd-block { margin: 6px 0 0; }
 .upd-foot { margin-right: auto; font-size: 12px; }
-
 
 /* ---------- commit & push moments ---------- */
 /* The banner's moments run on its own clock (--fx-t), so a redraw picks them up mid-way instead of replaying. */
@@ -731,6 +731,7 @@ a.brand:focus-visible { outline: 2px solid var(--logo-2); outline-offset: 2px; }
 
 /* Banner */
 .cm-banner { display: flex; align-items: center; gap: 10px; padding: 10px 12px; margin-bottom: 16px; border-radius: 9px; background: var(--surface); border: 1px solid var(--line); transition: border-color .2s ease; }
+
 /* ---------- v0.4: settings ---------- */
 .side-links { display: flex; flex-direction: column; gap: 2px; margin-top: 8px; }
 .side-links .side-link { margin: 0; }
@@ -797,7 +798,6 @@ a.brand:focus-visible { outline: 2px solid var(--logo-2); outline-offset: 2px; }
 
 /* ---------- v0.4: home ---------- */
 .main.is-home .stats { display: none; }
-
 
 .hm { display: grid; grid-template-rows: repeat(7, 1fr); grid-auto-flow: column; grid-auto-columns: 1fr; gap: 3px; }
 .hm-c { display: block; aspect-ratio: 1; border-radius: 2px; background: var(--hover); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--line) 60%, transparent); }
@@ -1045,13 +1045,13 @@ button:focus-visible, select:focus-visible, a:focus-visible { outline: 2px solid
 }
 .set-card:active, .h-card:active, .rp-card:active { transform: scale(.99); }
 
-
 /* Move menu: a short list of the other commits, opened from the file row's Move button. */
 .cm-menu { position: fixed; z-index: 60; padding: 6px; border-radius: 12px; background: var(--surface); box-shadow: var(--raise-lg); display: flex; flex-direction: column; gap: 1px; max-height: min(360px, 70vh); overflow: auto; }
 .cm-menu-h { margin: 0; padding: 6px 8px 6px; font-size: 11px; }
 .cm-menu button { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 10px; align-items: center; text-align: left; border: 0; background: none; font: inherit; font-size: 13px; color: var(--ink); padding: 7px 8px; border-radius: 8px; cursor: pointer; }
 .cm-menu button span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cm-menu button:is(:hover, :focus-visible) { background: var(--hover); outline: 0; }
+
 /* Commit side panel: docked on the right, the page stays usable beside it. */
 .cmp { position: fixed; z-index: 30; top: 0; right: 0; bottom: 0; width: 360px; display: flex; flex-direction: column; background: var(--surface); border-left: .5px solid var(--line-strong); }
 .cmp.is-leaving { pointer-events: none; } /* the slide out runs from paintPanel (commit-view.js), from wherever the panel is */
@@ -1189,7 +1189,6 @@ body.has-cmp .glance, body.has-cmp #pushBtn, body.has-cmp #meta .is-ahead { disp
 @keyframes prn-breathe { 50% { opacity: .4; } }
 /* the paper feeds out of the printer's dark slot: the wrap sits above the printer and is clipped at the slot's middle */
 
-
 /* sheet mode: no header, two quiet buttons float in the corner */
 .cmp.is-sheet .rcpt-wrap { padding-top: 56px; }
 .cmp-head .icon-btn[data-stmt] { align-self: flex-start; color: var(--muted); }
@@ -1256,7 +1255,7 @@ body.has-cmp .glance, body.has-cmp #pushBtn, body.has-cmp #meta .is-ahead { disp
 .rcpt-stamp { position: absolute; right: 21px; bottom: 124px; display: flex; flex-direction: column; align-items: center; padding: 6px 12px 5px; border: 2px solid var(--logo-box); border-radius: 8px; color: var(--logo-box); transform: rotate(-11deg); opacity: 0; pointer-events: none; mix-blend-mode: multiply; -webkit-mask: radial-gradient(circle at 30% 40%, #000 60%, rgb(0 0 0 / .75) 61%), linear-gradient(#000 0 0); }
 .rcpt-stamp span { font: 600 15px/1 "Geist Mono", ui-monospace, monospace; letter-spacing: .18em; text-transform: uppercase; }
 .rcpt-stamp small { font: 500 9px/1.4 "Geist Mono", ui-monospace, monospace; letter-spacing: .14em; text-transform: uppercase; margin-top: 2px; }
-/* no code to sit beside (a statement, or a remote with no website): the stamp takes the blank strip */
+/* no code to sit beside (a remote with no website): the stamp takes the blank strip */
 .rcpt.no-qr .rcpt-stamp { right: calc(50% - 58px); bottom: 129px; }
 .rcpt-stamp.is-on { opacity: .85; }
 .rcpt-stamp.is-slam { animation: rcpt-slam .42s cubic-bezier(.2, .9, .3, 1.2) both; }
@@ -1400,6 +1399,22 @@ body.is-grabbing, body.is-grabbing * { cursor: grabbing !important; user-select:
 .cmp-foot .cmp-push.is-charging::before { transition: none; transform: scaleX(0); }
 @keyframes cmp-sheen { 0% { transform: translateX(-100%); } 100% { transform: translateX(100%); } }
 @media (prefers-reduced-motion: reduce) { .cmp-foot .cmp-push::after { display: none; } .cmp-foot .cmp-push::before { transition: none; } }
+/* the weekly statement: a black card of pixels in both themes, like the picture it saves (drawn by week-card.js) */
+.wk-wrap { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; display: flex; padding: 56px 12px 24px; scrollbar-width: none; }
+.wk-wrap::-webkit-scrollbar { display: none; }
+.wk { flex: none; align-self: flex-start; width: 100%; overflow: hidden; border-radius: 12px; background: #0c0a09; color: #fafaf9; box-shadow: 0 0 0 .5px rgb(255 255 255 / .1); font: 400 12px/1 "Geist Mono", ui-monospace, monospace; font-feature-settings: normal; }
+.wk-head { display: flex; align-items: baseline; padding: 16px 20px 14px; } /* on screen the week needs no logo; the saved image keeps it */
+.wk-brand { display: inline-flex; align-items: baseline; gap: 1.6px; font: 600 18px/1 "Akt", ui-sans-serif, system-ui, sans-serif; letter-spacing: -.035em; font-feature-settings: "ss02", "cv02", "cv03", "calt", "kern"; }
+.wk-brand svg { position: relative; top: 5.65px; margin-left: -2.9px; }
+.wk-dates, .wk-m { color: #a8a29e; }
+.wk canvas { display: block; width: 100%; }
+.wk-words { box-sizing: border-box; padding: 24px 20px 20px; min-height: 108px; }
+.wk-total { display: flex; white-space: nowrap; justify-content: space-between; margin: 0 0 18px; font-size: 20px; font-weight: 500; letter-spacing: -.045em; }
+.wk-total .wk-m { margin-left: 8px; }
+.wk-row { display: grid; grid-template-columns: 10px minmax(0, 1fr) 52px 52px; gap: 0 10px; align-items: center; height: 26px; }
+.wk-row > b { font-weight: 400; line-height: 1.4; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wk-row > :nth-child(n + 3) { text-align: right; }
+.wk-row svg { display: block; }
 /* the floating save and close sit above the paper, which is raised over the printer */
 .cmp-float { position: absolute; display: flex; gap: 6px; padding: 0; background: none; backdrop-filter: none; box-shadow: none; border-radius: 0; top: 14px; right: 14px; z-index: 6; }
 
@@ -2222,20 +2237,7 @@ body.has-cmp:not(.has-dock) .shell { transition-duration: var(--dur-smooth); tra
 .hx-stats .hm-key .hm-c { width: 9px; height: 9px; aspect-ratio: auto; }
 
 /* statement receipt */
-.hx-receipt { padding: 4px 16px 0; font-family: "Geist Mono", ui-monospace, monospace; font-size: 12px; }
-.hx-rc-h { display: flex; justify-content: space-between; align-items: baseline; padding: 12px 0; font-family: "Akt", ui-sans-serif, system-ui, sans-serif; }
-.hx-rc-h b { font-size: 14px; font-weight: 500; }
-.hx-rc-h span { font-size: 12px; color: var(--muted); }
-.hx-rc-sec { border-top: var(--dash); padding: 10px 0; display: grid; gap: 7px; }
-.hx-rc-cap { color: var(--muted); }
-.hx-rc-l { display: flex; justify-content: space-between; gap: 10px; color: var(--ink-2); }
-.hx-rc-l > span:last-child { color: var(--ink); font-variant-numeric: tabular-nums; }
 .hx-tdot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; margin-right: 7px; vertical-align: 1px; }
-.hx-rc-total { border-top: var(--dash); padding: 12px 0 4px; display: flex; justify-content: space-between; align-items: baseline; font-family: "Akt", ui-sans-serif, system-ui, sans-serif; font-size: 13px; font-weight: 500; }
-.hx-rc-total b { font-size: 22px; font-weight: 500; font-variant-numeric: tabular-nums; }
-.hx-rc-total small { font-size: 12px; color: var(--muted); font-weight: 400; margin-left: 4px; }
-.hx-rc-foot { display: flex; justify-content: space-between; align-items: center; padding: 6px 0 10px; color: var(--muted); font-size: 11.5px; }
-.hx-rc-foot .text-btn { font-family: "Akt", ui-sans-serif, system-ui, sans-serif; color: var(--ink-2); }
 
 /* latest */
 .hx-fi { display: grid; grid-template-columns: minmax(0, 1fr) 8px; grid-template-rows: auto auto; column-gap: 10px; row-gap: 3px; width: 100%; padding: 10px 16px; border: 0; background: none; font: inherit; text-align: left; color: var(--ink); cursor: pointer; }
@@ -2255,8 +2257,6 @@ body:has(.hx) .head-meta, body:has(.hx) .head-meta .home-date { font-family: "Ak
 .hx-cname { font-size: 13px; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hx-branch { font-family: inherit; font-size: 11.5px; }
 .hx-r-last { font-size: 13px; }
-.hx-receipt { font-family: inherit; font-size: 13px; }
-.hx-rc-l > span:last-child { font-variant-numeric: tabular-nums; }
 .hx-fi-m .mono { font-size: 11px; font-weight: 400; }
 .hx-fold { display: grid; place-items: center; width: 20px; height: 20px; margin: 0 -4px 0 -6px; padding: 0; border: 0; border-radius: 5px; background: none; color: var(--muted); cursor: pointer; transition: background-color var(--dur-quick) var(--ease-quick), color var(--dur-quick) var(--ease-quick); }
 .hx-fold .ic { transform: rotate(90deg); transition: transform var(--dur-quick, .2s) var(--ease-quick, ease); }
@@ -2483,7 +2483,6 @@ body:has(.hx) .head-meta, body:has(.hx) .head-meta .home-date { font-family: "Ak
 .hx-act-sk { display: grid; grid-template-columns: minmax(0, 1fr) 280px; min-height: 162px; }
 .hx-act-sk .sk-heat { height: 130px; margin: 16px; border-radius: 8px; }
 .hx-sk-stats { display: grid; align-content: start; gap: 16px; padding: 20px 16px; border-left: var(--dash); }
-.hx-rc-sk { display: grid; gap: 14px; padding: 18px 16px; min-height: 232px; align-content: start; }
 @media (max-width: 1080px) { .hx-act-sk { grid-template-columns: minmax(0, 1fr); } .hx-sk-stats { border-left: 0; border-top: var(--dash); } }
 /* Commit cards */
 .cm-sk { display: grid; gap: 12px; padding-top: 4px; }
@@ -2843,3 +2842,12 @@ html.upd-on .shell { visibility: hidden; }
   .mx.is-live .mx-reel i { animation: rn-spin 2.4s linear infinite; }
   .mx.is-boot .mx-reel i { animation: rn-spin .7s linear infinite; }
 }
+
+/* Home: the weekly statement card and the two buttons under it */
+.hx-week-foot:not([hidden]) { display: flex; justify-content: space-between; margin-top: 10px; }
+.hx-week .wk { min-width: 0; }
+/* black card on a near-white page needs no hairline */
+:root .hx-week .wk { box-shadow: none; }
+/* one column: the card stays card-sized, and the buttons sit under its own width */
+@media (max-width: 1080px) { .hx-week { max-width: 320px; } }
+

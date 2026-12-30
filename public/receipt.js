@@ -1,6 +1,6 @@
-// Receipts and weekly statements. Both are described once as a "spec" (the lines of a thermal
-// printout), which is turned into the paper in the side panel (specHtml) and into the share image
-// (receipt-image.js), so the two always match.
+// Push receipts and weekly statements. A receipt is described once as a "spec" (the lines of a
+// thermal printout), which is turned into the paper in the side panel (specHtml) and into the share
+// image (receipt-image.js), so the two always match. A statement's spec is just its figures.
 import qrcode from './vendor/qrcode.js';
 import { esc } from './ui.js';
 
@@ -26,8 +26,8 @@ const sum = (xs, k) => xs.reduce((s, x) => s + (x[k] || 0), 0);
 // ISO week: Monday to Sunday.
 export function weekOf(t = Date.now()) {
   const d = new Date(t); d.setHours(0, 0, 0, 0);
-  const start = new Date(d); start.setDate(d.getDate() - ((d.getDay() + 6) % 7));
-  const end = new Date(start); end.setDate(start.getDate() + 7);
+  const start = new Date(d); start.setDate(d.getDate() - ((d.getDay() + 6) % 7)); start.setHours(0, 0, 0, 0); // again: where clocks change at midnight, d can be 01:00
+  const end = new Date(start); end.setDate(start.getDate() + 7); end.setHours(0, 0, 0, 0);
   const th = new Date(start); th.setDate(start.getDate() + 3);
   const jan4 = new Date(th.getFullYear(), 0, 4);
   const week = 1 + Math.round(((th - jan4) / 864e5 - 3 + ((jan4.getDay() + 6) % 7)) / 7);
@@ -120,46 +120,52 @@ export function receiptSpec(R) {
   };
 }
 
+// ---------- the weekly statement ----------
+// Not paper: a card of pixels (week-card.js) and the picture to share (statement-image.js), both drawn from `share`.
+const short = (n) => n < 1000 ? String(n)
+  : n < 999500 ? (n < 99950 ? Math.round(n / 100) / 10 : Math.round(n / 1000)) + 'k'
+  : (n < 9.95e6 ? Math.round(n / 1e5) / 10 : Math.round(n / 1e6)) + 'M';
+const MAX_ROWS = 8;
+// "14–20 Dec", "30 Nov – 6 Dec": the year goes without saying.
+function dates(wk) {
+  const s = new Date(wk.start), e = new Date(wk.end - 1), f = (d, month) => d.toLocaleDateString('en-GB', { day: 'numeric', ...(month && { month: 'short' }) });
+  return s.getMonth() === e.getMonth() ? `${f(s)}–${f(e, true)}` : `${f(s, true)} – ${f(e, true)}`;
+}
+// The most commits pushed in one week, up to and including the week of `at`.
+export function bestWeek(fromGit, at = Date.now()) {
+  const { end } = weekOf(at), by = new Map();
+  for (const p of fromGit || pushLog()) if (p.at < end) { const k = weekOf(p.at).start; by.set(k, (by.get(k) || 0) + p.n); }
+  return Math.max(0, ...by.values());
+}
+
 // pushes: from the server (git's reflog of every remote branch); falls back to staged's own log.
-export function statementSpec(fromGit, now = Date.now()) {
-  const wk = weekOf(now);
-  const pushes = (fromGit || pushLog()).filter((p) => p.at >= wk.start && p.at < wk.end).sort((a, b) => a.at - b.at);
-  // One line per project: every push to it this week, added up, busiest project first.
+// `at` is any moment in the week to show; `now` decides whether that week is still running.
+export function statementSpec(fromGit, at = Date.now(), now = Date.now()) {
+  const wk = weekOf(at), live = wk.start === weekOf(now).start;
+  const all = (fromGit || pushLog()).filter((p) => p.at >= wk.start && p.at < wk.end);
+  // One line per project: every push to it this week, added up, most lines added first.
+  // A push of 0 commits (a branch move) has nothing to count: its commits are already on the remote.
   const byRepo = new Map();
-  for (const p of pushes) {
-    const r = byRepo.get(p.repo) || { repo: p.repo, n: 0, files: 0, add: 0, del: 0, days: new Set(), last: 0 };
-    r.n += p.n || 0; r.files += p.files || 0; r.add += p.add || 0; r.del += p.del || 0; r.last = Math.max(r.last, p.at);
-    r.days.add(new Date(p.at).toLocaleDateString('en-GB', { weekday: 'short' }));
+  for (const p of all) {
+    if (!(p.n > 0)) continue;
+    const r = byRepo.get(p.repo) || { repo: p.repo, n: 0, add: 0, del: 0 };
+    r.n += p.n; r.add += p.add || 0; r.del += p.del || 0;
     byRepo.set(p.repo, r);
   }
-  const projects = [...byRepo.values()].sort((a, b) => b.n - a.n || b.add + b.del - (a.add + a.del) || b.last - a.last);
-  const s = new Date(wk.start), e = new Date(wk.end - 1);
-  const range = `${s.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })} – ${e.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}`;
-  const add = sum(pushes, 'add'), del = sum(pushes, 'del');
-  const rows = [
-    T(ctr('WEEKLY STATEMENT'), true),
-    GAP,
-    T(dots('Week', String(wk.week))),
-    T(dots('Period', range)),
-    RULE,
-    ...(projects.length ? [
-      T(lr('NO. PROJECT', 'LINES')),
-      RULE,
-      ...projects.flatMap((r, i) => item(i, r.repo, `${[...r.days].join(', ')} · ${plural(r.n, 'commit')}`, lines(r.add, r.del))),
-    ] : [GAP, T(ctr('No pushes yet this week.')), GAP]),
-    RULE,
-    T(dots('Pushes', String(pushes.length))),
-    T(dots('Commits', String(sum(pushes, 'n')))),
-    T(dots('Files', String(sum(pushes, 'files')))),
-    T(dots('Lines added', `+${add}`)),
-    T(dots('Lines removed', `${MINUS}${del}`)),
-    GAP,
-    { k: 'total', s: lr(' TOTAL LINES', lines(add, del) + ' ') },
-    GAP,
-    { k: 'side' },
-    ...foot(pushes.length ? 'Keep shipping.' : 'Your pushes this week will add up here.', `W${p2(wk.week)} ${p2(s.getDate())}${p2(s.getMonth() + 1)} ${p2(e.getDate())}${p2(e.getMonth() + 1)} ${s.getFullYear()}`),
-  ];
-  return { kind: 'statement', lines: rows, stamp: ['Settled', `Week ${wk.week}`], qr: '', scan: [], seed: `${wk.week}${wk.start}${pushes.length}`, file: `staged-statement-week-${wk.week}-${s.getFullYear()}` };
+  const projects = [...byRepo.values()].sort((a, b) => b.add - a.add || b.del - a.del || b.n - a.n || a.repo.localeCompare(b.repo));
+  const total = (xs) => ({ n: sum(xs, 'n'), add: sum(xs, 'add'), del: sum(xs, 'del') });
+  // Past the cap the tail folds into one line, so the list never outgrows the picture.
+  const top = projects.length > MAX_ROWS ? projects.slice(0, MAX_ROWS - 1) : projects, rest = projects.slice(top.length), t = total(projects);
+  const row = (name, r) => ({ name, n: r.n, lines: r.add, add: r.add ? '+' + short(r.add) : '0', del: r.del ? MINUS + short(r.del) : '0' });
+  const th = new Date(wk.start); th.setDate(th.getDate() + 3); // Thursday decides the ISO year
+  return {
+    kind: 'statement', file: `staged-statement-week-${wk.week}-${th.getFullYear()}`,
+    share: {
+      n: t.n, add: '+' + short(t.add), del: MINUS + short(t.del), dates: dates(wk),
+      rows: [...top.map((r) => row(plain(r.repo) || r.repo, r)), ...(rest.length ? [row(`+ ${rest.length} more projects`, total(rest))] : [])],
+      note: all.length ? `No new commits ${live ? 'this' : 'that'} week.` : live ? 'No pushes yet this week.' : 'No pushes that week.',
+    },
+  };
 }
 
 // ---------- QR ----------
@@ -206,6 +212,6 @@ export function specHtml(s) {
   return `<div class="rcpt is-${s.kind}${s.qr ? '' : ' no-qr'}" style="--cols:${COLS}">${THERMAL}
     <div class="rcpt-brand">${MARK.replace('<svg ', '<svg class="rcpt-mark" ').replace('width="22" height="22"', 'width="24" height="24"')}<span>staged</span></div>
     <div class="rcpt-ink">${s.lines.map(line).join('')}</div>
-    <div class="rcpt-stamp" aria-hidden="true"><span>${esc(s.stamp[0])}</span><small>${esc(s.stamp[1])}</small></div>
+    ${s.stamp ? `<div class="rcpt-stamp" aria-hidden="true"><span>${esc(s.stamp[0])}</span><small>${esc(s.stamp[1])}</small></div>` : ''}
   </div>`;
 }

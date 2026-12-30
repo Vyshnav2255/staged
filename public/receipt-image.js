@@ -1,8 +1,9 @@
-// Turns a receipt or statement spec (see receipt.js) into a share-ready picture, 1080 wide, drawn
+// Turns a push receipt's spec (see receipt.js) into a share-ready picture, 1080 wide, drawn
 // straight onto a canvas so it looks the same everywhere: the same thermal printout as the paper in
 // the panel (the colour lockup, one grid of fixed-width characters in one ink, the green stamp),
-// torn at both ends, on a soft backdrop.
+// torn at both ends, on a soft backdrop. A weekly statement has a picture of its own (statement-image.js).
 import { MARK, COLS, qrMatrix, barcode } from './receipt.js';
+import { statementImage, logoImage, word } from './statement-image.js';
 
 const W = 1080, PAPER = 640, TOOTH = 10;
 const INK = '#1c1917', GREEN = '#1f9a6a';
@@ -39,7 +40,8 @@ function wear() {
   return t;
 }
 
-async function specImage(s) {
+async function specImage(s, best) {
+  if (s.kind === 'statement') return statementImage(s, best);
   await fonts();
   const mark = await markImage();
   const X0 = (W - PAPER) / 2, X1 = X0 + PAPER, GX = (W - GRID) / 2;
@@ -115,9 +117,9 @@ async function specImage(s) {
   {
     const f = 42 / 20, size = 24 * f, base = top + 48 + 40;
     c.font = sans(600, 42); c.letterSpacing = '-1.5px';
-    const tw = c.measureText('staged').width, x = W / 2 - (size + 1.6 * f + tw) / 2;
+    const tw = c.measureText('staged').width, name = await logoImage(180, 60, word(4, 44, 42, INK)).catch(() => null), x = W / 2 - (size + 1.6 * f + tw) / 2;
     if (mark) c.drawImage(mark, x, base + 6 * f - size + 2, size, size);
-    c.fillStyle = INK; c.textAlign = 'left'; c.fillText('staged', x + size + 1.6 * f, base); c.letterSpacing = '0px';
+    c.fillStyle = INK; c.textAlign = 'left'; if (name) c.drawImage(name, x + size + 1.6 * f - 4, base - 44, 180, 60); else c.fillText('staged', x + size + 1.6 * f, base); c.letterSpacing = '0px';
   }
 
   // The print goes on its own layer, so its unevenness can be rubbed out of the ink alone: specks,
@@ -150,14 +152,14 @@ async function specImage(s) {
   c.restore();
 
   c.font = mono(500, 19); c.fillStyle = '#78716c'; c.textAlign = 'center'; c.letterSpacing = '2px';
-  c.fillText(s.kind === 'statement' ? 'shipped with staged' : 'pushed with staged', W / 2, H - 70); c.letterSpacing = '0px';
+  c.fillText('pushed with staged', W / 2, H - 70); c.letterSpacing = '0px';
 
   return new Promise((ok) => canvas.toBlob(ok, 'image/png'));
 }
 
 // Saves the picture to Downloads and puts it on the clipboard, ready to paste into a post.
-export async function shareSpec(s) {
-  const blob = await specImage(s);
+export async function shareSpec(s, best) {
+  const blob = await specImage(s, best);
   if (!blob) throw new Error("Couldn't draw the picture");
   const a = document.createElement('a');
   a.download = `${s.file.replace(/[^\w.-]+/g, '-')}.png`;

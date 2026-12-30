@@ -7,7 +7,8 @@ import { pickEmoji as emojiPicker } from './emoji.js';
 import { sfxTick, sfxLand, sfxDrain, sfxApproved, sfxLaser, sfxStamp, sfxTear, sfxBeeps } from './sfx.js';
 import { confirmDialog, modal, toast, ago, api } from './ui.js';
 import { shareSpec } from './receipt-image.js';
-import { MARK, specHtml, receiptSpec, statementSpec, compareUrl, logPush, weekOf } from './receipt.js';
+import { cardHtml, drawCard } from './week-card.js';
+import { MARK, specHtml, receiptSpec, statementSpec, compareUrl, logPush, weekOf, bestWeek } from './receipt.js';
 import { ART_CART_EMPTY as ART_EMPTY, ART_CART_LOADED as ART_LOADED, ART_ALL_CLEAN, ART_ERROR, ART_NO_MATCH } from './empty-art.js';
 
 // The header search filters this screen: a commit whose message matches shows whole, otherwise
@@ -831,14 +832,17 @@ let demo = null;
 const cartKey = () => (demo ? '__practice' : route.repo);
 const outgoing = () => (demo ? demo.items : onRepoView() ? pd.outgoing?.commits || [] : []);
 const onCommitView = () => onRepoView() && route.view === 'commit' && !!host?.isConnected && ctx?.view === 'commit' && cs.repo === route.repo;
-// A printed sheet: this repo's push receipt, or the weekly statement (which can show anywhere).
+// A sheet: this repo's push receipt, printed on paper, or the weekly statement, a card of pixels (which can show anywhere).
 let stmt = null;
 const curSheet = () => stmt || (cs.panel.pushed?.repo === cartKey() ? cs.panel.pushed : null);
-export async function openStatement() {
-  let pushes = null;
-  try { pushes = (await api(`/api/changes/pushes?since=${weekOf().start}`)).pushes; } catch {}
+// last: show last week instead of this one. from: the card on screen being swapped (the button on it).
+export function openStatement(last = false, from = null) {
+  const now = Date.now(), lastWeek = weekOf(now).start - 1, at = last ? lastWeek : now;
+  // Half a year of pushes, for the best week the bar is measured against. The other week is read from the same ones.
+  const pushes = from?.pushes || api(`/api/changes/pushes?since=${weekOf(lastWeek - 182 * 864e5).start}`).then((d) => d.pushes, () => null);
+  if (from && stmt !== from) return;
   const fresh = !panelEl;
-  stmt = { id: 's' + Date.now(), spec: statementSpec(pushes), printed: false };
+  stmt = { id: 's' + now, last, pushes, refocus: !!from, ready: pushes.then((p) => ({ spec: statementSpec(p, at, now), best: bestWeek(p, at) })) };
   paintPanel(fresh);
 }
 const panelOpen = () => !!(stmt || demo || ((cs.panel.mode && onCommitView()) || (cs.panel.pushed && cs.panel.pushed.repo === route.repo)) || (outgoing().length && !closedRepos.has(route.repo)));
@@ -846,6 +850,7 @@ export function setPanelRoute(r, pushed) {
   onPushed = pushed;
   const was = route.repo;
   route = { repo: r.repo, view: r.view, remote: r.remote || '', provider: r.provider || '' };
+  if (stmt && r.repo === 'all' && r.view === 'week') closeStatement(); // Home has the statement on the page itself
   if (was !== r.repo && !cs.panel.pushed && cs.panel.mode !== 'run') { cs.panel.mode = null; cs.panel.order = []; }
   if (r.repo && r.repo !== 'all' && !NO_PANEL.includes(r.view)) {
     if (pd.repo !== r.repo) Object.assign(pd, { repo: r.repo, branch: '', canUndo: false, outgoing: null, at: 0 });
@@ -932,7 +937,7 @@ function paintPanel(animate = false) {
     // The panel scrolls on its own: wheeling over the receipt (or the cart list) never moves the page behind it,
     // even when the paper is shorter than the panel or still printing.
     panelEl.addEventListener('wheel', (e) => {
-      const box = e.target.closest('.rcpt-wrap, .cmp-list');
+      const box = e.target.closest('.rcpt-wrap, .wk-wrap, .cmp-list');
       if (!box) return e.preventDefault();
       const up = e.deltaY < 0;
       const can = !box.classList.contains('is-printing') && (up ? box.scrollTop > 0 : box.scrollTop + box.clientHeight < box.scrollHeight - 1);
@@ -986,15 +991,17 @@ function paintPanel(animate = false) {
       ? `<button class="text-btn bordered" data-cmp-cancel>Cancel</button><button class="btn-primary" data-cmp-go>${icon('ShoppingCartAdd01', 15)}Add ${n} to cart</button>`
       : `<button class="btn-primary" disabled>Committing…</button>`;
   } else if (sheet) {
-    // Pushed (or a weekly statement): no header, the paper says it all. Just a save and a close,
-    // floating in the corner, and the printer the paper comes out of.
-    const arrive = sheet.printed ? '' : ' is-arrive';
+    // Pushed: no header, the paper says it all. Just a save and a close floating in the corner, and the
+    // printer the paper comes out of. A weekly statement has a week switch too, and its card instead of the printer.
+    const arrive = sheet.printed ? '' : ' is-arrive', week = sheet === stmt;
     body = `<div class="cmp-float">
-        <button class="cmp-fbtn" data-rcpt-save title="Save as image">${icon('Image01', 15)}<span>Save image</span></button>
+        ${week ? `<button class="cmp-fbtn" data-stmt-week title="Show ${sheet.last ? 'this' : 'last'} week" disabled>${icon('Calendar03', 15)}<span>${sheet.last ? 'This' : 'Last'} week</span></button>` : ''}
+        <button class="cmp-fbtn" data-rcpt-save title="Save as image" ${week ? 'disabled' : ''}>${icon('Image01', 15)}<span>Save image</span></button>
         <button class="cmp-fbtn is-icon" data-cmp-close title="Close" aria-label="Close">${icon('Cancel01', 14)}</button>
-      </div>
+      </div>${week ? `
+      <div class="wk-wrap">${cardHtml()}</div>` : `
       <div class="rcpt-wrap ${arrive ? 'is-printing' : ''}"><div class="rcpt-feed">${specHtml(sheet.spec)}</div></div>
-      <div class="prn ${arrive ? 'is-on' : ''}" aria-hidden="true"><span class="prn-slot"><i></i></span><span class="prn-face">${MARK.replace('<svg ', '<svg class="prn-mark" ').replace('width="22" height="22"', 'width="14" height="14"')}<span class="prn-name">staged</span><span class="prn-grille"></span><i class="prn-led"></i></span></div>`;
+      <div class="prn ${arrive ? 'is-on' : ''}" aria-hidden="true"><span class="prn-slot"><i></i></span><span class="prn-face">${MARK.replace('<svg ', '<svg class="prn-mark" ').replace('width="22" height="22"', 'width="14" height="14"')}<span class="prn-name">staged</span><span class="prn-grille"></span><i class="prn-led"></i></span></div>`}`;
   } else {
     const n = out.length;
     // The panel is your cart: commits drop in as you make them, and pushing is checking out.
@@ -1090,7 +1097,8 @@ function paintPanel(animate = false) {
   if ((animate || switched) && P.fresh) P.freshShown = P.fresh; // it came in with the panel itself
   P.prog = prog;
   panelEl.dataset.rcpt = sheet ? sheet.id : '';
-  if (sheet && !sheet.printed) { sheet.printed = true; printReceipt(); }
+  if (sheet && sheet === stmt) openCard(sheet);
+  else if (sheet && !sheet.printed) { sheet.printed = true; printReceipt(); }
   else if (sheet) panelEl.querySelector('.rcpt-stamp')?.classList.add('is-on');
   const bar = panelEl.querySelector('.cmp-prog');
   if (bar) { bar.style.transform = `scaleX(${prog})`; if (!calm()) bar.animate([{ transform: `scaleX(${prevProg})` }, { transform: `scaleX(${prog})` }], { duration: MS.smooth, easing: SLIDE }); }
@@ -1153,9 +1161,11 @@ function onPanelClick(e) {
   let b;
   if (t('[data-cmp-close]') && curSheet()) return tearReceipt();
   if (t('[data-cmp-close]')) { if (P.mode === 'review') { P.mode = null; P.order = []; } P.pushed = null; if (demo) demo = null; else closedRepos.add(route.repo); paintPanel(); return onCommitView() ? draw() : undefined; }
+  if ((b = t('[data-stmt-week]')) && stmt) { b.disabled = true; return openStatement(!stmt.last, stmt); }
   if ((b = t('[data-rcpt-save]')) && curSheet()) {
     b.disabled = true;
-    return shareSpec(curSheet().spec).then(({ copied }) => toast(copied ? 'Saved to Downloads and copied. Paste it into a post.' : 'Saved to Downloads'), (err) => toast(err.message, { type: 'error' })).finally(() => { b.disabled = false; });
+    const sheet = curSheet();
+    return Promise.resolve(sheet.ready || sheet).then(({ spec, best }) => shareSpec(spec, best)).then(({ copied }) => toast(copied ? 'Saved to Downloads and copied. Paste it into a post.' : 'Saved to Downloads'), (err) => toast(err.message, { type: 'error' })).finally(() => { b.disabled = false; });
   }
   if (t('[data-cmp-cancel]')) { P.mode = null; P.order = []; paintPanel(); return draw(); }
   if (t('[data-cmp-go]')) return makeAll();
@@ -1346,13 +1356,15 @@ async function pushNow(btn) {
 function printReceipt() {
   const sheet = curSheet();
   const wrap = panelEl?.querySelector('.rcpt-wrap'), paper = panelEl?.querySelector('.rcpt'), prn = panelEl?.querySelector('.prn');
-  const stamp = () => { const st = panelEl?.querySelector('.rcpt-stamp'); if (!st) return; st.classList.add('is-on'); if (!calm()) { st.classList.add('is-slam'); sfxStamp(); } };
+  // The old slip's timer must not stamp the paper that replaced it.
+  const stamp = () => { if (curSheet() !== sheet) return; const st = panelEl?.querySelector('.rcpt-stamp'); if (!st) return; st.classList.add('is-on'); if (!calm()) { st.classList.add('is-slam'); sfxStamp(); } };
   const done = async () => {
     // Still pushing once the paper is out: the printer's light keeps breathing until the remote answers.
     const ok = await (sheet?.sent ?? true);
     if (curSheet() !== sheet) return;
     if (!ok) return unprint();
-    wrap?.classList.remove('is-printing'); prn?.classList.remove('is-on'); if (!calm()) { sfxBeeps(0.38); prn?.classList.add('is-beep'); setTimeout(() => prn?.classList.remove('is-beep'), 1200); } setTimeout(stamp, calm() ? 0 : 1050);
+    wrap?.classList.remove('is-printing'); prn?.classList.remove('is-on');
+    if (!calm()) { sfxBeeps(0.38); prn?.classList.add('is-beep'); setTimeout(() => prn?.classList.remove('is-beep'), 1200); } setTimeout(stamp, calm() ? 0 : 1050);
   };
   // The push failed: no stamp, the paper slides back into the printer and the cart comes back.
   const unprint = () => {
@@ -1373,15 +1385,30 @@ function printReceipt() {
   paper.animate([{ transform: `translateY(${from}px)`, offset: 0 }, { transform: `translateY(${from}px)`, offset: a * z }, { transform: 'translateY(-3px)', offset: z }, { transform: 'none', offset: 1 }],
     { duration: warm + ms + 120, easing: 'linear', fill: 'backwards' }).finished.then(done, done);
 }
+// The weekly statement's card: unlit until the pushes are read, then drawn and its buttons wake.
+function openCard(sheet) {
+  const el = panelEl.querySelector('.wk');
+  drawCard(el);
+  sheet.ready.then((week) => {
+    if (stmt !== sheet || !el.isConnected) return;
+    drawCard(el, week);
+    for (const b of panelEl.querySelectorAll('[data-stmt-week], [data-rcpt-save]')) b.disabled = false;
+    // Its old copy went with the last card, so focus comes back here.
+    if (sheet.refocus && document.activeElement === document.body) panelEl.querySelector('[data-stmt-week]').focus();
+  });
+}
+function closeStatement() { stmt = null; paintPanel(); if (onCommitView()) draw(); }
 // Done: the receipt is torn off and the panel slides away.
 function tearReceipt() {
+  if (stmt) return closeStatement();
   const P = cs.panel, which = curSheet();
   const paper = panelEl?.querySelector('.rcpt');
-  if (!which || which.tearing) return; // a second click while it tears doesn't tear it again
+  if (!which) return;
+  if (which.tearing) return; // a second click doesn't tear it again
   which.tearing = true;
   const end = () => {
     if (curSheet() !== which) return;
-    if (which === stmt) stmt = null; else { P.pushed = null; if (which?.practice) demo = null; }
+    P.pushed = null; if (which.practice) demo = null;
     paintPanel(); if (onCommitView()) draw();
   };
   if (!paper || calm()) return end();

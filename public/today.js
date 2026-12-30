@@ -1,9 +1,9 @@
 // Home: anything waiting to be committed, pushed or pulled first, then what's running, then how
 // your week is going and your last six months at a glance. Details live in each repo's own views.
 import { icon } from './icons.js';
-import { emo, emojify } from './fluent.js';
+import { emojify } from './fluent.js';
 import { esc, ago, api, hostOf, toast, modal, reducedMotion } from './ui.js';
-import { openStatement } from './commit-view.js';
+import { mountWeek } from './home-week.js';
 import { runningAll } from './run.js';
 import { animate, SPRING, MS, EASE } from './motion.js';
 
@@ -68,12 +68,8 @@ function activity() {
   let streak = 0, d = byDay.get(today) ? today : dayAt(today, -1);
   while (byDay.get(d)) { streak++; d = dayAt(d, -1); }
   const ws = dayAt(today, -((new Date(today).getDay() + 6) % 7));
-  const into = Date.now() - ws, lws = dayAt(ws, -7);
   const week = all.filter((c) => c.t >= ws);
-  const lastWeek = all.filter((c) => c.t >= lws && c.t < lws + into);
-  const weeks = Array.from({ length: 12 }, (_, i) => { const a = dayAt(ws, -7 * (11 - i)), b = dayAt(a, 7); return all.filter((c) => c.t >= a && c.t < b).length; });
-  const last = all.reduce((m, c) => (!m || c.t > m.t ? c : m), null);
-  return { byDay, today, streak, week, lastWeek, weeks, ws, last };
+  return { byDay, today, streak, week, ws };
 }
 
 // ---------- headline: what's waiting, said in one line ----------
@@ -157,9 +153,10 @@ const waitSkeleton = () => `${head('Waiting on you')}<div class="hx-panel hx-led
 export function homeSkeleton(el) {
   if (!el) return;
   el.innerHTML = SHELL; painted = {};
+  // The statement's card is there from the start, and fills in once the pushes are read.
   el.querySelector('[data-part="act"]').innerHTML = `${head('Activity')}<div class="hx-panel hx-act-sk sk-box" aria-busy="true"><i class="sk sk-heat"></i><div class="hx-sk-stats"><i class="sk" style="width:80%"></i><i class="sk" style="width:60%"></i><i class="sk" style="width:70%"></i></div></div>`;
   el.querySelector('[data-part="wait"]').innerHTML = waitSkeleton();
-  el.querySelector('[data-part="stmt"]').innerHTML = `${head("This week's statement")}<div class="hx-panel hx-rc-sk sk-box" aria-busy="true"><i class="sk sk-t" style="width:40%"></i><i class="sk" style="width:90%"></i><i class="sk" style="width:75%"></i><i class="sk" style="width:85%"></i><i class="sk sk-t" style="width:55%;margin-top:14px"></i></div>`;
+  week = mountWeek(el.querySelector('[data-part="stmt"]'));
 }
 
 // ---------- activity: one heatmap with the week's figures in its header ----------
@@ -197,32 +194,6 @@ function activityPanel(a) {
       <span class="hm-key">less <i class="hm-c l1"></i><i class="hm-c l2"></i><i class="hm-c l3"></i><i class="hm-c l4"></i> more</span>
     </dl>
   </div>`;
-}
-
-// ---------- right column: the week as a receipt (what's running sits under it) ----------
-function side(a) {
-  const add = a.week.reduce((s, c) => s + c.add, 0), del = a.week.reduce((s, c) => s + c.del, 0);
-  const repos = new Set(a.week.map((c) => c.repo)).size;
-  const diff = a.week.length - a.lastWeek.length;
-  const wk = isoWeek(a.ws);
-  const range = `${new Intl.DateTimeFormat('en-GB', { day: 'numeric' }).format(a.ws)} to ${new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' }).format(dayAt(a.ws, 6))}`;
-  const receipt = `<div class="hx-panel hx-receipt">
-      <div class="hx-rc-h"><b>Week ${wk}</b><span>${range}</span></div>
-      <div class="hx-rc-sec">
-        <div class="hx-rc-l"><span>commits</span><span>${a.week.length}</span></div>
-        <div class="hx-rc-l"><span>lines</span><span><span class="a">+${fmt.format(add)}</span> <span class="d">−${fmt.format(del)}</span></span></div>
-        <div class="hx-rc-l"><span>repos touched</span><span>${repos}</span></div>
-      </div>
-      <div class="hx-rc-total"><span>Total</span><b>${a.week.length}<small>${a.week.length === 1 ? 'commit' : 'commits'}</small></b></div>
-      <div class="hx-rc-foot"><span>${a.lastWeek.length || a.week.length ? (diff === 0 ? 'same as last week' : `${diff > 0 ? '+' : '−'}${Math.abs(diff)} vs last week`) : 'a fresh start'}</span><button class="text-btn bordered sm" data-stmt>${icon('ReceiptText', 13)}Print statement</button></div>
-    </div>`;
-  return `${head("This week's statement")}${receipt}`;
-}
-
-function isoWeek(t) {
-  const d = new Date(t); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() + 3 - ((d.getDay() + 6) % 7));
-  const w1 = new Date(d.getFullYear(), 0, 4);
-  return 1 + Math.round(((d - w1) / DAY - 3 + ((w1.getDay() + 6) % 7)) / 7);
 }
 
 // How long a command has been up. It ticks in place, so the page itself is never redrawn for it.
@@ -281,6 +252,7 @@ function headline() {
 const SHELL = '<div class="hx"><div class="hx-main"><div class="hx-part" data-part="act"></div><div class="hx-part" data-part="wait"></div></div><aside class="hx-side"><div class="hx-part" data-part="stmt"></div><div class="hx-part" data-part="run"></div></aside></div>';
 const part = (k) => host.querySelector(`.hx-part[data-part="${k}"]`);
 const keyed = (el, sel, attr) => new Map([...el.querySelectorAll(sel)].map((x) => [x.getAttribute(attr), x]));
+let week = null, weekAt = ''; // the statement card, and what it last knew
 let foldNext = null; // the repo whose fold was just toggled, so its block opens or closes in place
 
 function draw() {
@@ -291,13 +263,18 @@ function draw() {
   // The tick draws itself only when the last thing waiting was just cleared, not on every visit.
   if (count === 0 && shownCount > 0) clearIsNew = true; else if (count !== 0) clearIsNew = false;
   if (count >= 0) shownCount = count;
-  const next = { act: activityPanel(a), wait: waiting(), stmt: side(a), run: runningNow() };
+  const next = { act: activityPanel(a), wait: waiting(), run: runningNow() };
   headline();
   if (!host.querySelector('.hx')) { host.innerHTML = SHELL; painted = {}; }
   const first = !painted.wait && !painted.act;
   const calm = reducedMotion() || first;
   const jobs = [];
-  for (const k of ['act', 'stmt']) if (next[k] !== painted[k]) { part(k).innerHTML = next[k]; painted[k] = next[k]; }
+  if (next.act !== painted.act) { part('act').innerHTML = next.act; painted.act = next.act; }
+  // The statement keeps itself; it only needs to know when a push may have happened.
+  const read = data && !data.error, moved = JSON.stringify([a.today, a.week.length, (data?.repos || []).map((r) => [r.name, r.ahead])]);
+  if (!part('stmt').querySelector('.hx-week')) { week?.stop(); week = mountWeek(part('stmt')); }
+  else if (read && weekAt && moved !== weekAt) week.refresh();
+  if (read) weekAt = moved;
   if (next.wait !== painted.wait) jobs.push(paintWait(next.wait, calm));
   if (next.run !== painted.run) jobs.push(paintRun(next.run, calm));
   tickUp();
@@ -480,7 +457,6 @@ function onClick(e) {
   if (e.target.closest('[data-retry]')) { data = null; draw(); return load(); }
   if ((b = e.target.closest('[data-fold]'))) { const n = b.dataset.fold; folded.has(n) ? folded.delete(n) : folded.add(n); saveFolded(); return toggleFold(n); }
   if ((b = e.target.closest('[data-day]'))) return openDay(+b.dataset.day);
-  if (e.target.closest('[data-stmt]')) return openStatement();
   if ((b = e.target.closest('[data-commit]'))) return ctx.go(b.dataset.commit, 'commit');
   if ((b = e.target.closest('[data-pull]'))) return pull(b.dataset.pull, b);
   if ((b = e.target.closest('[data-open]'))) { const r = (data?.repos || []).find((x) => x.name === b.dataset.open); return ctx.go(b.dataset.open, r?.dirty ? 'commit' : 'week'); }
