@@ -1036,9 +1036,9 @@ function paintPanel(animate = false) {
     list = out.map((c, i) => `${ghosts(c).map((r) => ghostRow(c, r)).join('')}<li class="cmp-item is-out ${c.sha === P.fresh ? 'is-fresh' : ''} ${ghosts(c).length ? 'is-tied' : ''}" data-k="${c.sha}">
         <i class="cmp-dot" aria-hidden="true"></i>
         <span class="cmp-main"><span class="cmp-srow"><span class="cmp-subj" title="${esc(c.subject)}">${emojify(esc(c.subject))}</span>${(() => {
-          const g = ghosts(c), soft = (c.risks || []).some((x) => x.soft);
+          const g = ghosts(c);
           if (g.length) { const w = g.length === 1 ? (g[0].fix.hunk ? '1 chunk' : '1 file') : `${g.length} files`; return `<i class="cmp-mark" title="Needs ${w}">${icon('Link01', 13)}</i>`; }
-          return soft ? `<i class="cmp-mark is-soft" title="Heads-up">${icon('InformationCircle', 13)}</i>` : '';
+          return ''; // a heads-up says so once, in its own line under the commit
         })()}</span><span class="mono muted">${c.sha.slice(0, 7)}${c.files ? ` · ${c.files} file${c.files === 1 ? '' : 's'}` : ''} · ${ago(c.at)}</span></span>
         ${(() => {
           // what the ghost rows above don't cover: hard problems with nothing to add, then heads-ups
@@ -1047,7 +1047,7 @@ function paintPanel(animate = false) {
           if (hard.length) h += `<span class="sp-why">${esc(cap(hard[0].why))}.${hard.length > 1 ? ` And ${hard.length - 1} more.` : ''}</span>`;
           if (soft.length) {
             const k = c.sha + '|soft';
-            h += `<details class="cmp-why is-soft" data-why="${esc(k)}"${P.why.has(k) ? ' open' : ''}><summary><u>Heads-up</u>${icon('ArrowDown01', 11)}</summary>${soft.map((x) => `<p>${esc(cap(x.why))}.</p>`).join('')}</details>`;
+            h += `<details class="cmp-why is-soft" data-why="${esc(k)}"${P.why.has(k) ? ' open' : ''}><summary>${icon('InformationCircle', 12)}<u>Heads-up</u>${icon('ArrowDown01', 11)}</summary>${soft.map((x) => `<p>${esc(cap(x.why))}.</p>`).join('')}</details>`;
           }
           return h;
         })()}
