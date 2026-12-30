@@ -113,6 +113,24 @@ function viewOf(g, p) {
   return { ...f, diff: hs.map((h) => h.head + '\n' + h.lines.join('\n')).join('\n'), add: hs.reduce((n, h) => n + h.add, 0), del: hs.reduce((n, h) => n + h.del, 0) };
 }
 // Hands a file (or the chunks of it a commit owns) from one commit to another.
+// What you change about a suggestion is kept on this computer (corrections.jsonl in your settings
+// folder): paths, chunk ids and subjects only. It is sent after the fact and never waited for, so a
+// commit or a move can't be held up or broken by it.
+const unitsOf = (g, files = g.files) => files.flatMap((p) => (isSplit(g, p) ? g.hunks[p].map((id) => p + '#' + id) : [p]));
+const engineSubject = (g) => (g.gitmoji || g.conventional ? subjectFor({ ...g, edited: null }).trim() : null);
+const snapshot = (g) => ({ subject: subjectFor(g).trim(), units: unitsOf(g) });
+function note(kind, fields) {
+  try {
+    if (!cs.repo) return;
+    fetch('/api/corrections', { method: 'POST', keepalive: true, headers: { 'content-type': 'application/json', 'x-changes': '1' }, body: JSON.stringify({ kind, repo: cs.repo, ...fields }) }).catch(() => {});
+  } catch {}
+}
+// The suggestion a file started in: the commit it was moved from, else the one it is still in.
+const originOf = (g, p) => (g.came && p in g.came ? g.came[p] : g.origin?.subject ?? null);
+const sameSet = (a, b) => a.length === b.length && a.every((x) => b.includes(x));
+// The chunks a commit takes from split files, as one comparable string: a suggestion that takes part of a file is still the engine's own.
+const chunkKey = (hunks) => Object.entries(hunks || {}).flatMap(([p, ids]) => (ids || []).map((id) => p + '#' + id)).sort().join('|');
+
 function give(from, to, p) {
   const ids = isSplit(from, p) ? [...from.hunks[p]] : null;
   from.files = from.files.filter((x) => x !== p);
@@ -126,7 +144,7 @@ function remember() {
   clearTimeout(planT);
   const repo = cs.repo;
   planT = setTimeout(() => {
-    plans[repo] = { at: Date.now(), groups: cs.groups.map(({ id, title, why, type, scope, emoji, emojiSuggestions, conventional, gitmoji, body, files, hunks, edited, editedFormat, emojiPicked, source, aiDone, confidence, review }) => ({ id, title, why, type, scope, emoji, emojiSuggestions, conventional, gitmoji, body, files, hunks, edited, editedFormat, emojiPicked, source, aiDone, confidence, review })), off: [...cs.off], hunksOff: Object.fromEntries([...cs.hunksOff].map(([k, v]) => [k, [...v]])) };
+    plans[repo] = { at: Date.now(), groups: cs.groups.map(({ id, title, why, type, scope, emoji, emojiSuggestions, conventional, gitmoji, body, files, hunks, edited, editedFormat, emojiPicked, source, aiDone, confidence, review, origin, came }) => ({ id, title, why, type, scope, emoji, emojiSuggestions, conventional, gitmoji, body, files, hunks, edited, editedFormat, emojiPicked, source, aiDone, confidence, review, origin, came })), off: [...cs.off], hunksOff: Object.fromEntries([...cs.hunksOff].map(([k, v]) => [k, [...v]])) };
     // Keep the 30 most recent repos.
     for (const k of Object.keys(plans).sort((a, b) => plans[b].at - plans[a].at).slice(30)) delete plans[k];
     try { localStorage.setItem(PLANS, JSON.stringify(plans)); } catch {}
@@ -145,6 +163,7 @@ function restore(repo, files) {
 
 function adoptGroups(groups) {
   cs.groups = groups.map((g) => ({ ...g, files: [...new Set(g.files)], hunks: g.hunks ? JSON.parse(JSON.stringify(g.hunks)) : undefined, edited: null }));
+  for (const g of cs.groups) { g.origin = { subject: engineSubject(g), files: [...g.files], chunks: chunkKey(g.hunks) }; delete g.came; }
   orderBySafety();
 }
 
@@ -750,6 +769,13 @@ async function commitGroup(g) {
   const message = messageFor(g);
   const add = picked.reduce((s, p) => s + (viewOf(g, p)?.add || 0), 0), del = picked.reduce((s, p) => s + (viewOf(g, p)?.del || 0), 0);
   const res = await api(`/api/changes/commit?repo=${encodeURIComponent(cs.repo)}`, { files: whole, partial, message });
+  try {
+    const tally = new Map();
+    for (const p of picked) { const o = originOf(g, p); tally.set(o, (tally.get(o) || 0) + 1); }
+    const originSubject = [...tally].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+    const touched = !g.origin || picked.some((p) => g.came && p in g.came) || !sameSet(g.origin.files, picked) || (g.origin.chunks ?? '') !== chunkKey(Object.fromEntries(picked.filter((p) => partial[p] || (g.origin.chunks || '').includes(p + '#')).map((p) => [p, pickedHunks(g, p).map((h) => h.id)])));
+    note('commit', { sha: res.sha, units: [...whole, ...Object.entries(partial).flatMap(([p, ids]) => ids.map((id) => p + '#' + id))], subject: message.split('\n')[0], engineSubject: engineSubject(g), originSubject, touched, renamed: g.edited != null, review: !!g.review });
+  } catch {}
   // whole files leave the group; partly committed files stay with their remaining chunks
   // chunks you left unticked stay here; the file's other chunks stay with their own commits
   for (const p of Object.keys(partial)) {
@@ -1531,6 +1557,11 @@ function onInput(e) {
 
 function onChange(e) {
   const el = e.target;
+  if (el.dataset.subject) {
+    const g = groupById(el.dataset.subject);
+    if (g && g.edited != null && subjectFor(g).trim() !== engineSubject(g)) note('rename', { units: unitsOf(g), engineSubject: engineSubject(g), subject: subjectFor(g).trim() });
+    return;
+  }
   if (el.dataset.file) {
     const g = groupById(el.dataset.g), p = el.dataset.file;
     if (g && isSplit(g, p)) {
@@ -1566,7 +1597,14 @@ function moveFile(p, fromId, to) {
     cs.groups.push(dest);
   }
   const learnTo = dest.files.filter((x) => x !== p);
+  const moved = unitsOf(from, [p]), was = { from: snapshot(from), to: to === '__new' ? { subject: null, units: [] } : snapshot(dest) };
+  const origin = originOf(from, p);
   give(from, dest, p);
+  if (from.came) delete from.came[p];
+  (dest.came ||= {})[p] = origin;
+  // a file back in the suggestion it started in is not a change any more
+  if (dest.origin && dest.origin.subject === origin && dest.origin.files.includes(p)) delete dest.came[p];
+  note(to === '__new' ? 'split' : from.files.length ? 'move' : 'merge', { units: moved, ...was });
   cs.groups = cs.groups.filter((g) => g.files.length);
   renameReshaped([from.id, dest.id]);
   cs.justMoved = p + '|' + dest.id; clearTimeout(cs.movedT); cs.movedT = setTimeout(() => { cs.justMoved = null; }, 1200);

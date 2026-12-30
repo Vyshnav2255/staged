@@ -14,6 +14,7 @@ import { makeRecorder } from './sittings.mjs';
 import { insightRoutes } from './insights.mjs';
 import { runRoutes } from './run.mjs';
 import { shrinkRoutes } from './shrink.mjs';
+import { correctionRoutes } from './corrections.mjs';
 import { updater } from './updater.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -428,6 +429,8 @@ const commits = commitRoutes({
     return f;
   })(),
 });
+// What you changed about a suggestion (a moved file, a rewritten subject, each commit as you made it).
+const corrections = correctionRoutes({ file: path.join(CONFIG_DIR, 'corrections.jsonl') });
 const insights = insightRoutes({
   git,
   listRepos,
@@ -502,6 +505,7 @@ const server = http.createServer(async (req, res) => {
       return;
     }
     if (await updates(req, res, url, sendJson)) return;
+    if (await corrections(req, res, url, sendJson)) return;
     if (await commits(req, res, url, sendJson)) return;
     if (await insights(req, res, url, sendJson)) return;
     if (await runs(req, res, url, sendJson)) return;
