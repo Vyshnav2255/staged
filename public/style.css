@@ -10,31 +10,6 @@
   font-weight: 100 900;
   font-display: swap;
 }
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    --bg: #0c0a09;
-    --surface: #1c1917;
-    --control-raised: color-mix(in srgb, var(--surface) 88%, var(--ink) 12%);
-    --hover: #292524;
-    --line: #292524;
-    --line-strong: #44403c;
-    --ink: #f5f5f4;
-    --ink-2: #d6d3d1;
-    --muted: #78716c;
-    --grid: #292524;
-    --add: #22c55e;
-    --del: #f87171;
-    --t-feature: #3b82f6;
-    --t-ui: #ea580c;
-    --t-fix: #059669;
-    --t-perf: #ca8a04;
-    --t-refactor: #db2777;
-    --t-other: #44403c;
-    --lane-0: #d6d3d1;
-    --shadow: 0 10px 40px rgb(0 0 0 / .5), 0 2px 6px rgb(0 0 0 / .3);
-    color-scheme: dark;
-  }
-}
 
 * { box-sizing: border-box; }
 html, body { margin: 0; }
@@ -544,19 +519,6 @@ html { overscroll-behavior: none; }
 /* ── Depth ─────────────────────────────────────────────────────────────
    Light comes from above. Raised things get a top highlight and a soft
    drop; wells (inputs, the segment track) get a shallow inner shadow.  */
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    --hi: rgb(255 255 255 / .05);
-    --edge: rgb(0 0 0 / .4);
-    --raise: 0 0 0 .5px var(--line-strong), 0 1px 2px rgb(0 0 0 / .5), 0 3px 4px -2px rgb(0 0 0 / .42);
-    --raise-lg: 0 0 0 .5px var(--line-strong), 0 1px 2px rgb(0 0 0 / .5), 0 4px 8px -4px rgb(0 0 0 / .55);
-    --btn: 0 0 0 .5px var(--line-strong), 0 1px 2px rgb(0 0 0 / .5);
-    --btn-press: inset 0 1px 3px rgb(0 0 0 / .5), 0 0 0 .5px var(--line-strong);
-    --btn-ink: 0 0 0 .5px var(--ink), 0 1px 2px rgb(0 0 0 / .5);
-    --ink-sheen: none;
-    --well: inset 0 1px 3px rgb(0 0 0 / .45);
-  }
-}
 
 /* raised surfaces */
 .stats, .chart-card, .cm-card, .h-card, .rel-panel { box-shadow: var(--raise); }
@@ -1041,9 +1003,7 @@ button:focus-visible, select:focus-visible, a:focus-visible { outline: 2px solid
 .modal-foot .btn-primary, .modal-foot .text-btn.bordered { min-height: 36px; }
 .cm-subject input, .cm-msg textarea, .field input, .field textarea { box-shadow: var(--well); }
 .cm-subject input:focus-visible, .cm-msg textarea:focus-visible, .field input:focus-visible, .field textarea:focus-visible { outline: 2px solid color-mix(in srgb, var(--ink) 48%, var(--logo-2)); outline-offset: 1px; }
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .modal-wrap.is-open, :root:not([data-theme="light"]) .pal-wrap.is-open { background: rgb(0 0 0 / .82); }
-}
+
 @media (prefers-reduced-motion: reduce) {
   .btn-primary, .push-btn, .text-btn, .icon-btn, .repo, .cm-repo, .side-link, .legend button, .pal-item, .cm-emoji { transition: none !important; }
   .btn-primary:active:not(:disabled), .push-btn:active:not(:disabled), .text-btn:active:not(:disabled), .icon-btn:active:not(:disabled), .repo:active, .cm-repo:active, .side-link:active, .legend button:active, .pal-item:active, .cm-emoji:active { transform: none; }
@@ -1058,15 +1018,7 @@ button:focus-visible, select:focus-visible, a:focus-visible { outline: 2px solid
   --raise-lg: 0 0 0 1px rgb(12 10 9 / .08), 0 1px 2px rgb(12 10 9 / .12), 0 4px 8px -4px rgb(12 10 9 / .16);
   --btn: 0 0 0 1px rgb(12 10 9 / .08), 0 1px 2px rgb(12 10 9 / .12);
 }
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    --raise: 0 0 0 .5px var(--line-strong), 0 1px 2px rgb(0 0 0 / .5), 0 3px 4px -2px rgb(0 0 0 / .4);
-    --raise-lg: 0 0 0 .5px var(--line-strong), 0 1px 2px rgb(0 0 0 / .5), 0 4px 8px -4px rgb(0 0 0 / .5);
-    --btn: 0 0 0 .5px var(--line-strong), 0 1px 2px rgb(0 0 0 / .5);
-    --btn-press: inset 0 1px 3px rgb(0 0 0 / .5), 0 0 0 .5px var(--line-strong);
-    --btn-ink: 0 0 0 .5px var(--ink), 0 1px 2px rgb(0 0 0 / .5);
-  }
-}
+
 :where(button, a, input, textarea, select, [role="button"], [tabindex]):focus-visible {
   outline: 2px solid var(--logo-2);
   outline-offset: 2px;
@@ -1078,10 +1030,7 @@ button:focus-visible, select:focus-visible, a:focus-visible { outline: 2px solid
    cart button out from under the pointer between mousedown and mouseup, and the click never lands. */
 :where(.set-card, .h-card, .rp-card):active { transform: scale(.99); }
 .modal-wrap.is-open { background: rgb(0 0 0 / .3); backdrop-filter: blur(2px); }
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .modal-wrap.is-open, :root:not([data-theme="light"]) .pal-wrap.is-open { background: rgb(0 0 0 / .9); }
-}
-:root[data-theme="dark"] .modal-wrap.is-open, :root[data-theme="dark"] .pal-wrap.is-open { background: rgb(0 0 0 / .9); }
+
 @media (prefers-reduced-motion: reduce) {
   :where(button, [role="button"]):active:not(:disabled), :where(.set-card, .h-card, .rp-card):active { transform: none; }
   .modal-wrap, .modal { transition-duration: 0.01ms; }
@@ -1172,7 +1121,6 @@ button:focus-visible, select:focus-visible, a:focus-visible { outline: 2px solid
 body.has-cmp .glance, body.has-cmp #pushBtn, body.has-cmp #meta .is-ahead { display: none; }
 @media (min-width: 1180px) { body.has-cmp .shell { padding-right: 360px; } }
 @media (max-width: 1179px) { .cmp { box-shadow: var(--raise-lg); } }
-}
 @media (prefers-reduced-motion: reduce) { .cmp, .cmp-item, .cmp-dot, .cmp-dot::before { animation: none !important; } .cmp-dot.is-busy::before { animation: spin 1.6s linear infinite !important; } }
 
 /* Declutter pass: a ⋯ menu per commit, quieter rows, one Copy notes, leaner Home and Health. */
@@ -2104,10 +2052,7 @@ a.dp-s:hover { text-decoration: underline; text-underline-offset: 3px; text-deco
   --well: inset 0 0 0 .5px rgb(12 10 9 / .16);
   --cm-card: var(--raise);
 }
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) { --well: inset 0 0 0 .5px var(--line-strong); --btn-press: inset 0 1px 1px rgb(0 0 0 / .4), 0 0 0 .5px var(--line-strong); }
-}
-:root[data-theme="dark"] { --well: inset 0 0 0 .5px var(--line-strong); --btn-press: inset 0 1px 1px rgb(0 0 0 / .4), 0 0 0 .5px var(--line-strong); }
+
 .side { --well: inset 0 0 0 .5px var(--line-strong); }
 
 /* Raised surfaces: the hairline comes from the shadow, so the 1px border goes. */
@@ -2146,7 +2091,7 @@ a.dp-s:hover { text-decoration: underline; text-underline-offset: 3px; text-deco
 .chip.is-btn:hover { border-color: var(--muted); }
 
 /* ---------- One motion language (Motion springs, 2026-11-26) ----------
-   --dur-*/--ease-* are written by motion.js from Motion's own springs, so CSS and JS move alike.
+   --dur-* and --ease-* are written by motion.js from Motion's own springs, so CSS and JS move alike.
    quick: hovers, presses, toggles. smooth: panels, menus, layout, page changes. Things that move
    together (a panel and the page it pushes) share one spring both ways, opening and closing. */
 :root { --dur-quick: 250ms; --ease-quick: cubic-bezier(.22, 1, .36, 1); --dur-snap: 250ms; --ease-snap: cubic-bezier(.22, 1, .36, 1); --dur-smooth: 400ms; --ease-smooth: cubic-bezier(.22, 1, .36, 1); --dur-soft: 500ms; --ease-soft: cubic-bezier(.34, 1.36, .64, 1); --dur-exit: 150ms; --ease-exit: cubic-bezier(.4, 0, 1, 1); --dur-close: 350ms; --ease-close: cubic-bezier(.22, 1, .36, 1); }
@@ -2866,10 +2811,6 @@ html.upd-on .shell { visibility: hidden; }
 /* ---------- sidebar as its own layer: gap on three sides, round corners, lifted ---------- */
 /* Corner is concentric with the window: window radius minus the gap. */
 .side { --win-r: 16px; --side-gap: 6px; top: var(--side-gap); left: var(--side-gap); bottom: var(--side-gap); width: calc(264px - var(--side-gap)); padding: 16px 12px 12px; border: 0; border-radius: calc(var(--win-r) - var(--side-gap)); box-shadow: 0 0 0 .5px var(--line-strong), inset 0 1px 0 rgb(255 255 255 / .1), 0 1px 2px rgb(0 0 0 / .3), 0 6px 12px -2px rgb(0 0 0 / .28), 0 18px 36px -6px rgb(0 0 0 / .38), 0 36px 64px -16px rgb(0 0 0 / .34); }
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .side { --bg: #1c1917; --surface: #292524; --hover: color-mix(in srgb, #1c1917, #292524); --line: #292524; box-shadow: 0 0 0 .5px #57534e, inset 0 1px 0 rgb(255 255 255 / .09), 0 2px 4px rgb(0 0 0 / .7), 0 10px 20px -2px rgb(0 0 0 / .8), 0 28px 56px -8px rgb(0 0 0 / .9); }
-}
-:root[data-theme="dark"] .side { --bg: #1c1917; --surface: #292524; --hover: color-mix(in srgb, #1c1917, #292524); --line: #292524; box-shadow: 0 0 0 .5px #57534e, inset 0 1px 0 rgb(255 255 255 / .09), 0 2px 4px rgb(0 0 0 / .7), 0 10px 20px -2px rgb(0 0 0 / .8), 0 28px 56px -8px rgb(0 0 0 / .9); }
 
 /* ---------- Home: running servers as mini mixtapes (small sibling of the Run deck) ---------- */
 /* A real cassette is 100 x 63.5mm; the tape keeps that shape and carries its own address and keys. */
