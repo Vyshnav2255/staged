@@ -105,8 +105,9 @@ function typedDefs(text, lang) {
 }
 function typedUses(text) { const out = new Set(), t = (text || '').replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/\/\/.*$/gm, '').replace(/"(?:\\.|[^"\\\n])*"/g, '""'); for (const m of t.matchAll(/(?<![\w.])([A-Za-z_]\w*)\b/g)) out.add(m[1]); return out; }
 
-// Files a page, stylesheet or template points at.
-function pageRefs(text, file) {
+// Files a page, stylesheet or template points at. A name built from a variable ({% include svg/{{ x }}.svg %})
+// can't be checked, so it's left out rather than read as the folder before it.
+export function pageRefs(text, file) {
   const out = []; const t = text || '';
   const add = (spec, why, kind = 'file') => { if (!spec || /^(https?:|\/\/|data:|mailto:|tel:|#|\{\{|\{%|javascript:)/i.test(spec)) return; out.push({ spec: spec.split(/[?#]/)[0], why, kind }); };
   if (HTMLISH.test(file) || SFC.test(file) || JS.test(file)) {
@@ -115,8 +116,8 @@ function pageRefs(text, file) {
     for (const m of t.matchAll(/<(?:img|source|video|audio)\b[^>]*\bsrc=["']([^"']+)["']/gi)) add(m[1], 'shows');
     for (const m of t.matchAll(/\bsrcset=["']([^"']+)["']/gi)) for (const p of m[1].split(',')) add(p.trim().split(/\s+/)[0], 'shows');
     for (const m of t.matchAll(/\{\{\s*["']([^"']+)["']\s*\|\s*(?:relative_url|absolute_url)/g)) add(m[1].startsWith('/') ? m[1] : '/' + m[1], 'links');
-    for (const m of t.matchAll(/\{%-?\s*include\s+([\w./-]+)/g)) add('_includes/' + m[1], 'includes', 'include');
-    for (const m of t.matchAll(/\{%-?\s*include_relative\s+([\w./-]+)/g)) add(m[1], 'includes');
+    for (const m of t.matchAll(/\{%-?\s*include\s+([\w./-]+)(?=\s|-?%\})/g)) add('_includes/' + m[1], 'includes', 'include');
+    for (const m of t.matchAll(/\{%-?\s*include_relative\s+([\w./-]+)(?=\s|-?%\})/g)) add(m[1], 'includes');
     for (const m of t.matchAll(/\{%-?\s*link\s+([\w./ -]+?)\s*-?%\}/g)) add('/' + m[1], 'links to');
     for (const m of t.matchAll(/\bsite\.data\.([\w-]+)/g)) add(m[1], 'reads', 'data');
     const fm = t.match(/^---\n([\s\S]*?)\n---/);
