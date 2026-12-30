@@ -92,7 +92,8 @@ export function homeHeadline() {
   return { title, sub: sub.join(' · ') };
 }
 
-// ---------- waiting on you: one ledger, a block per repo, a line per ready commit ----------
+// ---------- waiting on you: one pixel field of every commit that waits, the repos under it ----------
+const WF_ROWS = 6, WF_COLS = 60;
 const head = (title, count = '', extra = '') => `<div class="home-head"><h3 class="h-sub">${title}</h3>${count !== '' ? `<span class="hx-count">${count}</span>` : ''}${extra}</div>`;
 
 function waiting() {
@@ -102,53 +103,58 @@ function waiting() {
   }
   const list = waitList();
   if (!list.length) return '';
-  const first = list[0]?.name;
-  let ready = 0, files = 0;
-  const block = (r) => {
+  // One field for everything waiting: a column per commit, coloured by repo, and the repos under it as its legend.
+  let ready = 0;
+  const cols = [];
+  const rows = list.map((r, i) => {
     const old = r.oldest && Date.now() - r.oldest > DAY;
     const repo = (ctx.repos || []).find((x) => x.name === r.name);
     const h = hostOf(repo);
     const p = plans.get(r.name);
     const groups = p?.groups || [];
-    ready += groups.length; files += groups.reduce((s, g) => s + g.files, 0);
-    const lines = !r.dirty ? ''
-      : groups.length ? `<ul class="hx-lines">${groups.slice(0, 6).map((g) => `<li><span class="hx-em" aria-hidden="true">${emo(g.emoji || '•')}</span><span class="hx-cname" title="${esc(g.name)}">${esc(g.name)}</span><i class="hx-leader" aria-hidden="true"></i><span class="hx-files">${plural(g.files, 'file')}</span></li>`).join('')}${groups.length > 6 ? `<li class="hx-more"><span></span><span>and ${groups.length - 6} more</span></li>` : ''}</ul>`
-      : p?.failed ? `<p class="hx-note">${plural(r.dirty, 'file')} changed</p>` : skLines(Math.min(r.dirty, 4));
-    const notes = [
-      r.ahead ? `${icon('ArrowUp02', 13)}${plural(r.ahead, 'commit')} made, not pushed` : '',
-      r.behind ? `${icon('ArrowDown02', 13)}${plural(r.behind, 'commit')} to pull from ${esc(h.name)}` : '',
-      r.dirty && !r.ahead && !r.behind && groups.length ? `${plural(r.dirty, 'file')} changed, nothing to push` : '',
-    ].filter(Boolean);
+    ready += groups.length;
+    const n = groups.length + (r.ahead || 0) || r.behind || 0;
+    const k = (i % 6) + 1;
+    for (let c = Math.max(n, 1); c > 0; c--) cols.push(k);
+    const what = groups.length ? esc(groups[0].name)
+      : r.dirty ? `${plural(r.dirty, 'file')} changed`
+      : r.ahead ? `${plural(r.ahead, 'commit')} made, not pushed`
+      : `${plural(r.behind, 'commit')} to pull from ${esc(h.name)}`;
+    const more = [r.dirty && r.ahead ? `${r.ahead} to push` : '', (r.dirty || r.ahead) && r.behind ? `${r.behind} to pull` : ''].filter(Boolean).join(' · ');
     // One clear action per repo: commit first, then push, then pull.
-    const main = r.dirty ? `<button class="text-btn bordered hx-act" data-commit="${esc(r.name)}">${icon('GitCommit', 14)}Commit${groups.length ? ` <b>${groups.length}</b>` : ''}</button>`
-      : r.ahead ? `<button class="text-btn bordered hx-act" data-cart="${esc(r.name)}" title="Open the cart to push">${icon('ArrowUp02', 14)}Push <b>${r.ahead}</b></button>`
-      : `<button class="text-btn bordered hx-act" data-pull="${esc(r.name)}">${icon('Download04', 14)}Pull <b>${r.behind}</b></button>`;
-    const second = r.dirty && r.ahead ? `<button class="text-btn bordered hx-act2" data-cart="${esc(r.name)}" title="Open the cart to push">Push ${r.ahead}</button>` : '';
-    const shut = folded.has(r.name);
-    const summary = [groups.length ? plural(groups.length, 'commit') + ' ready' : r.dirty ? plural(r.dirty, 'file') : '', r.ahead ? `${r.ahead} to push` : '', r.behind ? `${r.behind} to pull` : ''].filter(Boolean).join(' · ');
-    return `<div class="hx-repo${r.name === first ? ' is-first' : ''}${shut ? ' is-shut' : ''}" data-repo="${esc(r.name)}">
-      <div class="hx-repo-h">
-        <button class="hx-fold" data-fold="${esc(r.name)}" aria-expanded="${!shut}" title="${shut ? 'Show' : 'Hide'} ${esc(r.name)}'s commits">${icon('ArrowRight01', 14)}</button>
-        <span class="hv-host" title="${repo?.remote ? `On ${esc(h.name)}` : 'Local only'}">${icon(repo?.remote ? h.icon : 'Folder01', 14)}</span>
-        <button class="hv-wname" data-open="${esc(r.name)}">${esc(r.name)}</button>
-        ${r.branch ? `<span class="hx-branch">${esc(r.branch)}</span>` : ''}
-        ${shut && summary ? `<span class="hx-sum">${esc(summary)}</span>` : ''}
-        ${r.oldest ? `<span class="hx-age${old ? ' is-old' : ''}" title="Oldest change: ${esc(new Date(r.oldest).toLocaleString('en-GB'))}">${old ? 'waiting ' : ''}${span(r.oldest)}</span>` : ''}
+    const cls = `text-btn bordered hx-act${i ? '' : ' is-main'}`;
+    const main = r.dirty ? `<button class="${cls}" data-commit="${esc(r.name)}">Commit</button>`
+      : r.ahead ? `<button class="${cls}" data-cart="${esc(r.name)}" title="Open the cart to push">Push</button>`
+      : `<button class="${cls}" data-pull="${esc(r.name)}">Pull</button>`;
+    return `<div class="hx-repo wf-row" data-repo="${esc(r.name)}">
+      <i class="wf-sw c${k}" aria-hidden="true"></i>
+      <div class="wf-id">
+        <div class="wf-name"><button class="hv-wname" data-open="${esc(r.name)}">${esc(r.name)}</button>${r.upstream ? '' : '<span class="wf-tag" title="This branch is not on any remote yet">Only on this Mac</span>'}</div>
+        <div class="wf-what" title="${groups.length ? esc(groups[0].name) : ''}">${what}${more ? ` · ${more}` : ''}</div>
       </div>
-      ${shut ? '' : lines}
-      <div class="hx-repo-f"${shut ? ' hidden' : ''}><span class="hx-note">${notes.join('<span class="hx-sep">·</span>')}</span>${second}${main}</div>
+      ${r.oldest ? `<span class="wf-age${old ? ' is-old' : ''}" title="Oldest change: ${esc(new Date(r.oldest).toLocaleString('en-GB'))}">${span(r.oldest)}</span>` : '<span></span>'}
+      <span class="wf-n">${n || ''}</span>
+      ${main}
     </div>`;
-  };
-  const blocks = list.map(block).join('');
-  const total = ready ? `<div class="hx-total"><span>Total</span><b>${plural(ready, 'commit')} ready<span class="hx-sep">·</span>${plural(files, 'file')}</b></div>` : '';
-  return `${head('Waiting on you', list.length)}<div class="hx-panel hx-ledger">${blocks}${total}</div>`;
+  }).join('');
+  const across = Math.max(WF_COLS, cols.length);
+  let field = '';
+  for (let y = 0; y < WF_ROWS; y++) for (let x = 0; x < across; x++) field += cols[x] ? `<i class="c${cols[x]}"></i>` : '<i></i>';
+  const top = ready ? `<b>${ready}</b>${ready === 1 ? 'commit' : 'commits'} ready` : `<b>${cols.length}</b>waiting`;
+  return `${head('Waiting on you')}<div class="hx-panel wf">
+    <div class="wf-top"><span>${top}</span><span>one column per commit</span></div>
+    <div class="wf-field" style="--wf-cols:${across}" aria-hidden="true">${field}</div>
+    <div class="wf-rows">${rows}</div>
+  </div>`;
 }
 
 // ---------- skeletons: the shapes of what's coming, so nothing moves when it arrives ----------
-const SKW = [46, 34, 52, 40];
-const skLines = (n) => `<ul class="hx-lines sk-lines" aria-hidden="true">${Array.from({ length: n }, (_, i) => `<li><i class="sk" style="width:${SKW[i % 4]}%"></i></li>`).join('')}</ul>`;
-const skRepo = (n) => `<div class="hx-repo"><div class="hx-repo-h"><i class="sk sk-ic"></i><i class="sk sk-t" style="width:96px"></i><i class="sk sk-chip"></i></div>${n ? skLines(n) : ''}<div class="hx-repo-f"><i class="sk" style="width:150px"></i><i class="sk sk-btn" style="margin-left:auto"></i></div></div>`;
-const waitSkeleton = () => `${head('Waiting on you')}<div class="hx-panel hx-ledger sk-box" aria-busy="true">${skRepo(3)}${skRepo(1)}${skRepo(0)}</div>`;
+const skRow = (w) => `<div class="hx-repo wf-row"><i class="sk wf-sw"></i><i class="sk" style="width:${w}%"></i><span></span><span></span><i class="sk sk-btn"></i></div>`;
+const waitSkeleton = () => `${head('Waiting on you')}<div class="hx-panel wf sk-box" aria-busy="true"><div class="wf-top"><i class="sk" style="width:150px"></i></div><i class="sk wf-sk-field"></i><div class="wf-rows">${skRow(46)}${skRow(34)}${skRow(52)}</div></div>`;
+// The command palette's "this week's statement", when Home is already showing it.
+export const showWeek = () => week?.show(false);
+// A push just finished: the next visit reads afresh, and the statement picks it up now.
+export const homePushed = () => { loadedAt = 0; week?.refresh(); };
 // Home before anything is read (app.js calls this at start): the page's own shape, in grey.
 export function homeSkeleton(el) {
   if (!el) return;

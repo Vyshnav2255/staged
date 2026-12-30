@@ -2205,6 +2205,30 @@ body.has-cmp:not(.has-dock) .shell { transition-duration: var(--dur-smooth); tra
 .hx-act2 { height: 32px; font-size: 13px; color: var(--ink-2); }
 .hx-total { display: flex; justify-content: space-between; align-items: baseline; padding: 12px 16px; border-top: var(--dash); box-shadow: inset 0 1px 0 var(--surface), inset 0 2px 0 var(--line); font-size: 13px; color: var(--ink-2); }
 .hx-total b { font-weight: 500; color: var(--ink); font-variant-numeric: tabular-nums; }
+/* Waiting on you as one field: a column per commit that waits, coloured by repo; the repos under it are its legend. */
+.wf { --wf-1: #14532d; --wf-2: #1c6548; --wf-3: var(--logo-box); --wf-4: var(--logo-2); --wf-5: #93d39b; --wf-6: var(--logo-1); padding: 16px 18px 6px; }
+.wf :is(.wf-field i, .wf-sw).c1 { background: var(--wf-1); } .wf :is(.wf-field i, .wf-sw).c2 { background: var(--wf-2); } .wf :is(.wf-field i, .wf-sw).c3 { background: var(--wf-3); }
+.wf :is(.wf-field i, .wf-sw).c4 { background: var(--wf-4); } .wf :is(.wf-field i, .wf-sw).c5 { background: var(--wf-5); } .wf :is(.wf-field i, .wf-sw).c6 { background: var(--wf-6); }
+.wf-top { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 12px; font-size: 12px; color: var(--muted); }
+.wf-top b { margin-right: 8px; font-size: 26px; font-weight: 600; line-height: 1; letter-spacing: -.03em; color: var(--ink); font-variant-numeric: tabular-nums; }
+.wf-field { display: grid; grid-template-columns: repeat(var(--wf-cols, 60), minmax(0, 1fr)); gap: 2px; }
+.wf-field i { aspect-ratio: 1; border-radius: 1.5px; background: var(--hover); }
+.wf-rows { margin-top: 10px; }
+.wf .hx-repo.wf-row { display: grid; grid-template-columns: 11px minmax(0, 1fr) auto minmax(22px, auto) auto; align-items: center; gap: 12px; padding: 12px 0; }
+.wf .hx-repo.wf-row + .wf-row { border-top: 1px solid var(--line); }
+.wf-sw { width: 11px; height: 11px; border-radius: 2px; }
+.wf-id { min-width: 0; }
+.wf-name { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.wf-name .hv-wname { font-weight: 600; font-size: 14.5px; letter-spacing: -.015em; }
+.wf-tag { flex: none; padding: 4px 7px; border-radius: 6px; font-size: 11px; font-weight: 500; line-height: 1; color: #b45309; background: #fef3c7; white-space: nowrap; }
+.wf-what { margin-top: 4px; font-size: 12.5px; line-height: 1.2; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wf-age { font-size: 12px; color: var(--muted); white-space: nowrap; }
+.wf-age.is-old { color: #c2410c; }
+.wf-n { font-size: 15px; font-weight: 600; color: var(--ink); text-align: right; font-variant-numeric: tabular-nums; }
+.wf .hx-act { padding: 0 13px; }
+.wf .hx-act.is-main { background: var(--ink); color: var(--surface); box-shadow: none; }
+.wf-sk-field { height: 58px; border-radius: 4px; }
+.wf.sk-box .wf-row .sk-btn { margin-left: 0; }
 
 /* all repos */
 .hx-row { display: grid; grid-template-columns: minmax(110px, 1fr) 84px minmax(0, 2fr) 44px minmax(120px, auto); align-items: center; gap: 14px; width: 100%; padding: 11px 16px; border: 0; background: none; font: inherit; color: var(--ink); text-align: left; cursor: pointer; }
@@ -2275,6 +2299,15 @@ body:has(.hx) .head-meta, body:has(.hx) .head-meta .home-date { font-family: "Ak
 .hm-c.l4 { background: var(--logo-box); }
 .hx-heat .hm-c.is-today { outline: 1.5px solid var(--logo-box); outline-offset: 1px; }
 .hx-heat .hm-c.is-picked { outline: 1.5px solid var(--ink); outline-offset: 1px; }
+/* Home's six months in the same pixels as the field under it: crisp squares, 2px apart, the field's greens from quiet to busy. */
+.hx-heat .hm-months { grid-template-columns: repeat(26, 13px); gap: 2px; }
+.hx-heat .hm { gap: 2px; }
+.hx-heat .hm-c, .hx-stats .hm-key .hm-c { border-radius: 1.5px; box-shadow: none; }
+.hx-heat .hm-c.l1, .hx-stats .hm-key .hm-c.l1 { background: var(--logo-1); }
+.hx-heat .hm-c.l2, .hx-stats .hm-key .hm-c.l2 { background: #93d39b; }
+.hx-heat .hm-c.l3, .hx-stats .hm-key .hm-c.l3 { background: var(--logo-2); }
+.hx-heat .hm-c.l4, .hx-stats .hm-key .hm-c.l4 { background: #1c6548; }
+.hx-stats .hm-key { gap: 2px; }
 
 /* Sidebar, one style: Home lives in the repo list (no divider), selection is a flat fill with no ring or
    shadow for every row and the footer link, hover is the softer fill. Words in the regular font. */
@@ -2851,3 +2884,12 @@ html.upd-on .shell { visibility: hidden; }
 /* one column: the card stays card-sized, and the buttons sit under its own width */
 @media (max-width: 1080px) { .hx-week { max-width: 320px; } }
 
+/* Home's Activity pixels match the "Waiting on you" field: 9px cells, 2px apart, greens only (no lime). */
+.hx-heat .hm-months { grid-template-columns: repeat(26, 9px); }
+.hx-heat .hm { grid-auto-columns: 9px; grid-template-rows: repeat(7, 9px); }
+.hx-heat .hm-c { width: 9px; height: 9px; }
+.hx-heat .hm-c.l1, .hx-stats .hm-key .hm-c.l1 { background: color-mix(in srgb, #93d39b 50%, var(--surface)); }
+.hx-heat .hm-c.l2, .hx-stats .hm-key .hm-c.l2 { background: #93d39b; }
+.hx-heat .hm-c.l3, .hx-stats .hm-key .hm-c.l3 { background: var(--logo-2); }
+.hx-heat .hm-c.l4, .hx-stats .hm-key .hm-c.l4 { background: #1c6548; }
+.hx-heat .hm-c.is-today, .hx-heat .hm-c.is-picked { outline-width: 1px; }
