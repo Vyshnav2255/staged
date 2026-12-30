@@ -2884,6 +2884,26 @@ html.upd-on .shell { visibility: hidden; }
 /* one column: the card stays card-sized, and the buttons sit under its own width */
 @media (max-width: 1080px) { .hx-week { max-width: 320px; } }
 
+/* Home · Running now, port first: one white row per command, the port is the big number. */
+.pr { padding: 0; overflow: hidden; }
+.pr-row { position: relative; display: grid; grid-template-columns: minmax(66px, auto) minmax(0, 1fr) auto; gap: 10px; align-items: center; height: 68px; padding: 0 14px; }
+.pr-row + .pr-row { border-top: var(--dash); }
+.pr-row::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--logo-2); }
+.pr-row.is-boot::before { background: var(--rn-amber, #f59e0b); }
+.pr-port { padding: 0; border: 0; background: none; cursor: pointer; text-align: left; font-family: "Geist Mono", ui-monospace, monospace; font-size: 24px; font-weight: 500; letter-spacing: -.04em; line-height: 28px; color: var(--ink); white-space: nowrap; }
+.pr-noport { color: var(--muted); }
+.pr-text { min-width: 0; }
+.pr-name { display: block; max-width: 100%; padding: 0; border: 0; background: none; cursor: pointer; text-align: left; font: inherit; font-size: 13.5px; font-weight: 600; line-height: 17px; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pr-name:hover { text-decoration: underline; }
+.pr-sub { margin-top: 3px; font-size: 12px; line-height: 15px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.pr-sub span { color: #15803d; }
+.pr-row.is-boot .pr-sub span { color: var(--muted); }
+.pr-btns { display: flex; gap: 6px; }
+.pr-btn { display: grid; place-items: center; flex: none; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 7px; background: var(--surface); box-shadow: var(--btn); color: var(--ink-2); cursor: pointer; }
+.pr-btn:disabled { opacity: .45; cursor: default; }
+.pr-btn.is-stop { color: #dc2626; }
+.pr-btn:active:not(:disabled) { transform: scale(.96); }
+
 /* Home's Activity pixels match the "Waiting on you" field: 9px cells, 2px apart, greens only (no lime). */
 .hx-heat .hm-months { grid-template-columns: repeat(26, 9px); }
 .hx-heat .hm { grid-auto-columns: 9px; grid-template-rows: repeat(7, 9px); }

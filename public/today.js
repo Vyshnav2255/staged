@@ -215,26 +215,24 @@ function tickUp() {
 function runningNow() {
   const jobs = runningAll();
   if (!jobs.length) return '';
-  // Each one is a mini mixtape, the small sibling of the Run panel's deck: the label names the repo and
-  // the command, the reels turn while it runs (fast while it starts), the counter says how long it's been up.
-  const card = (j) => {
+  // One row per command, led by its port: the number you type into a browser is the thing you look for.
+  const row = (j) => {
     const addr = j.url ? j.url.replace(/^https?:\/\//, '').replace(/\/$/, '') : '', boot = !j.url && j.kind === 'serve';
-    return `<div class="hv-run mx is-${boot ? 'boot' : 'live'}" data-job="${esc(j.repo + '|' + j.id)}">
-      <div class="mx-tape">
-        <div class="mx-label">
-          <div class="mx-row"><button class="mx-name" data-run-repo="${esc(j.repo)}" title="Open ${esc(j.repo)}'s commands">${esc(j.repo)}</button><span class="mx-what"${j.external ? ' title="Started outside staged: in a Terminal, or before staged restarted"' : ''}>${esc(j.label)}${j.external ? ' · outside staged' : ''}</span></div>
-          <code class="mx-cmd mono" title="${esc(j.cmd)}">${esc(j.cmd)}</code>
-          ${addr ? `<button class="mx-addr mono" data-run-open="${esc(j.repo)}" data-id="${esc(j.id)}" title="Open ${esc(j.url)}">${esc(addr)}${icon('LinkSquare02', 12)}</button>` : `<span class="mx-addr is-quiet">${boot ? 'Starting…' : 'Running…'}</span>`}
-        </div>
-        <div class="mx-deck">
-          <button class="mx-key" ${addr ? `data-run-open="${esc(j.repo)}" data-id="${esc(j.id)}" title="Open ${esc(addr)}"` : 'disabled title="Opens once it serves a page"'} aria-label="Open ${esc(j.label)}">${icon('LinkSquare02', 14)}</button>
-          <div class="mx-window" aria-hidden="true"><span class="mx-reel is-l"><i></i></span><span class="mx-band"></span><span class="mx-reel is-r"><i></i></span><span class="mx-up mono" data-up="${j.at}"></span></div>
-          <button class="mx-key is-stop" data-run-stop="${esc(j.repo)}" data-id="${esc(j.id)}" title="Stop ${esc(j.label)}" aria-label="Stop ${esc(j.label)}">${icon('Stop', 13)}</button>
-        </div>
+    const port = (addr.match(/:(\d+)/) || [])[1];
+    const what = j.external ? 'outside staged' : j.label;
+    return `<div class="pr-row is-${boot ? 'boot' : 'live'}" data-job="${esc(j.repo + '|' + j.id)}" title="${esc(j.cmd)}">
+      ${port ? `<button class="pr-port" data-run-open="${esc(j.repo)}" data-id="${esc(j.id)}" title="Open ${esc(j.url)}">:${esc(port)}</button>` : `<span class="pr-noport">${icon('Terminal', 20)}</span>`}
+      <div class="pr-text">
+        <button class="pr-name" data-run-repo="${esc(j.repo)}" title="Open ${esc(j.repo)}'s commands">${esc(j.repo)}</button>
+        <div class="pr-sub"${j.external ? ' title="Started outside staged: in a Terminal, or before staged restarted"' : ''}><span data-up="${j.at}"></span> · ${esc(boot ? 'starting' : what)}</div>
+      </div>
+      <div class="pr-btns">
+        <button class="pr-btn" ${addr ? `data-run-open="${esc(j.repo)}" data-id="${esc(j.id)}" title="Open ${esc(addr)}"` : 'disabled title="Opens once it serves a page"'} aria-label="Open ${esc(j.label)}">${icon('LinkSquare02', 14)}</button>
+        <button class="pr-btn is-stop" data-run-stop="${esc(j.repo)}" data-id="${esc(j.id)}" title="Stop ${esc(j.label)}" aria-label="Stop ${esc(j.label)}">${icon('Stop', 13)}</button>
       </div>
     </div>`;
   };
-  return `<div class="home-head"><h3 class="h-sub">Running now</h3><span class="hx-count">${plural(jobs.length, 'command')}</span></div><div class="hv-cards is-1">${jobs.map(card).join('')}</div>`;
+  return `<div class="home-head"><h3 class="h-sub">Running now</h3><span class="hx-count">${plural(jobs.length, 'command')}</span></div><div class="hx-panel pr">${jobs.map(row).join('')}</div>`;
 }
 
 const waitList = () => (data?.repos || []).filter((r) => r.dirty || r.ahead || r.behind)
