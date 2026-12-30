@@ -18,7 +18,8 @@
     "remove": "node server.mjs --uninstall",
     "plan": "node server.mjs plan",
     "release": "node release.mjs",
-    "test": "node --test test/engine.test.mjs test/package.test.mjs test/pushes.test.mjs"
+    "test": "node --test test/engine.test.mjs test/package.test.mjs test/pushes.test.mjs test/corrections.test.mjs test/subhunk.test.mjs test/names.test.mjs test/syntax.test.mjs test/voice.test.mjs test/sittings.test.mjs test/weekly.test.mjs test/changes-cache.test.mjs test/safety.test.mjs test/statement.test.mjs test/home-week.test.mjs",
+    "test:ui": "node --test test/ui/*.test.mjs"
   },
   "engines": {
     "node": ">=18"
@@ -35,6 +36,12 @@
     "app-server.mjs",
     "tui.mjs",
     "commit.mjs",
+    "engine/",
+    "subhunk.mjs",
+    "changes-cache.mjs",
+    "syntax.mjs",
+    "voice.mjs",
+    "sittings.mjs",
     "feature-index.mjs",
     "updater.mjs",
     "writer.mjs",
@@ -42,6 +49,7 @@
     "run.mjs",
     "shrink.mjs",
     "safety.mjs",
+    "corrections.mjs",
     "public/",
     "README.md",
     "LICENSE"

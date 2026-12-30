@@ -4,6 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import path from 'node:path';
 
 const root = new URL('../', import.meta.url);
 const pkg = JSON.parse(fs.readFileSync(new URL('package.json', root)));
@@ -17,7 +18,8 @@ test('every server file that gets imported is in the npm package', () => {
     seen.add(f);
     assert.ok(shipped(f), `${f} is imported but missing from "files" in package.json`);
     const src = fs.readFileSync(new URL(f, root), 'utf8');
-    for (const m of src.matchAll(/(?:from\s+|import\s*\(\s*|import\s+)['"]\.\/([\w./-]+\.mjs)['"]/g)) todo.push(m[1]);
+    // an import is read from the folder of the file that holds it (engine/group.mjs pulls ./links.mjs and ../safety.mjs)
+    for (const m of src.matchAll(/(?:from\s+|import\s*\(\s*|import\s+)['"](\.\.?\/[\w./-]+\.mjs)['"]/g)) todo.push(path.posix.normalize(path.posix.join(path.posix.dirname(f), m[1])));
     // files started as their own process, like app-server.mjs from server.mjs
     for (const m of src.matchAll(/['"]([\w-]+\.mjs)['"]/g)) if (fs.existsSync(new URL(m[1], root))) todo.push(m[1]);
   }
