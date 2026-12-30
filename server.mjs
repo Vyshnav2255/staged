@@ -192,14 +192,18 @@ function supervise(argv) {
     child.on('exit', next);
     child.kill('SIGTERM');
   };
-  fs.watch(HERE, (_, file) => {
+  const onEdit = (dir) => (_, name) => {
+    const file = name && dir ? dir + '/' + name : name;
     if (!file || !/\.mjs$/.test(file) || file === 'server.mjs') return;
     const sum = sumOf(file);
     if (sums.get(file) === sum) return;
     sums.set(file, sum);
     clearTimeout(timer);
     if (!relaunched) timer = setTimeout(restart, 150);
-  });
+  };
+  fs.watch(HERE, onEdit(''));
+  // the engine's modules live in engine/; an edit there reloads the app too
+  try { fs.watch(path.join(HERE, 'engine'), onEdit('engine')); } catch {}
 
   for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => { if (child) child.kill(sig); process.exit(0); });
   (async () => {
