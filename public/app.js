@@ -156,10 +156,29 @@ function renderSidebar() {
 function setHTML(el, html) { if (el && el.__html !== html) { el.innerHTML = html; el.__html = html; } }
 // Compact sidebar (Settings › Sidebar): one line per repo, with what matters at the right edge:
 // the server's port while one runs, else how many files wait to commit, else how long since the last commit.
+// The number beside a repo with changes is how many commits staged would make of them, the same number its
+// Commit page leads with. git's own count of changed entries is not that: a new folder of 44 files is one entry.
+// Asked for one repo at a time, and again only when the repo's head or its changes move.
+const READY = new Map(); let readyBusy = false;
+const readyKey = (r) => r.name + ':' + (r.head || '') + ':' + r.dirty;
+function readyCount(r) { const k = readyKey(r); if (READY.has(k)) return READY.get(k); queueMicrotask(fillReady); return null; }
+async function fillReady() {
+  if (readyBusy) return; readyBusy = true;
+  try {
+    for (;;) {
+      const r = (state.data?.repos || []).find((x) => x.dirty && !READY.has(readyKey(x)));
+      if (!r) break;
+      const k = readyKey(r);
+      try { const d = await (await fetch('/api/changes/count?repo=' + encodeURIComponent(r.name))).json(); READY.set(k, Number.isInteger(d.ready) ? d.ready : NaN); } catch { READY.set(k, NaN); }
+      const el = document.querySelector(`.repo[data-repo="${CSS.escape(r.name)}"] .repo-end.is-dirty`), n = READY.get(k);
+      if (el && Number.isFinite(n)) { el.title = `${n} commit${n === 1 ? '' : 's'} ready`; el.innerHTML = '<i></i>' + n; }
+    }
+  } finally { readyBusy = false; }
+}
 function sideEnd(r) {
   const j = runFor(r.name);
   if (j?.url) return `<span class="repo-end is-live"><i class="rl-tri"></i>${esc(portOf(j.url))}</span>`;
-  if (r.dirty) return `<span class="repo-end is-dirty" title="${r.dirty} uncommitted"><i></i>${r.dirty}</span>`;
+  if (r.dirty) { const n = readyCount(r); return n == null || !Number.isFinite(n) ? `<span class="repo-end is-dirty" title="Changes to commit"><i></i></span>` : `<span class="repo-end is-dirty" title="${n} commit${n === 1 ? '' : 's'} ready"><i></i>${n}</span>`; }
   return `<span class="repo-end">${r.last ? esc(ago(r.last).replace(' ago', '')) : ''}</span>`;
 }
 // While one of a repo's commands runs, its date line becomes a status line:
