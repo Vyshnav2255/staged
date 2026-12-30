@@ -773,7 +773,7 @@ a.brand:focus-visible { outline: 2px solid var(--logo-2); outline-offset: 2px; }
 .side-links { display: flex; flex-direction: column; gap: 2px; margin-top: 8px; }
 .side-links .side-link { margin: 0; }
 .main.is-settings .controls { display: none; }
-.set { max-width: 760px; display: flex; flex-direction: column; gap: 34px; margin-top: 24px; }
+.set { display: flex; flex-direction: column; gap: 34px; margin-top: 24px; }
 .set-sec { scroll-margin-top: 24px; }
 .set-h { margin: 0 0 12px; }
 .set-h h2 { margin: 0 0 4px; font-size: 15px; font-weight: 500; letter-spacing: -.01em; }
@@ -1666,7 +1666,7 @@ button.rn-lab-main { cursor: pointer; width: max-content; max-width: 100%; borde
 
 /* ---------- About: a postcard from the maker (note left; stamp, coffee P.S. and links right) ---------- */
 .main.is-about .controls { display: none; }
-.ab { --coffee: #8a5a22; max-width: 992px; margin-top: 24px; }
+.ab { --coffee: #8a5a22; margin-top: 24px; }
 .ab-note { display: grid; grid-template-columns: minmax(0, 1fr) 352px; border-radius: 14px; background: var(--surface); box-shadow: var(--raise); }
 .ab-body { display: flex; flex-direction: column; padding: 38px 44px 36px 48px; }
 .ab-kicker { display: flex; align-items: center; gap: 10px; margin-bottom: 26px; font: 500 11px/1 var(--mono-font, 'Geist Mono'), ui-monospace, monospace; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
@@ -2199,7 +2199,6 @@ body.has-cmp:not(.has-dock) .shell { transition-duration: var(--dur-smooth); tra
 @media (prefers-reduced-motion: reduce) { .cm-menu { animation: none; } }
 
 /* Home round 3: status headline, ledger of ready commits, all repos, one heatmap, statement column. */
-body:has(.hx) .main { max-width: 1240px; }
 .head-meta .home-sub { font-family: "Akt", ui-sans-serif, system-ui, sans-serif; font-size: 13px; color: var(--ink-2); }
 .head-meta .home-sub:empty { display: none; }
 .head-meta .home-date { font-size: 12px; }
