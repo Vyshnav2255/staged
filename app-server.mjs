@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import os from 'node:os';
 import { c, link, card, row, spinner, log, key } from './tui.mjs';
 import { commitRoutes } from './commit.mjs';
+import { makeRecorder } from './sittings.mjs';
 import { insightRoutes } from './insights.mjs';
 import { runRoutes } from './run.mjs';
 import { shrinkRoutes } from './shrink.mjs';
@@ -412,8 +413,11 @@ function findLogo(dir, name) {
   return file;
 }
 
+// When each changed file was saved (paths and times only, kept in your user folder): see sittings.mjs.
+const sittings = makeRecorder({ dir: path.join(CONFIG_DIR, 'sittings') });
 const commits = commitRoutes({
   git,
+  sittings,
   makeAreaFn,
   listRepos: async () => listRepos({ all: true }),
   repoDir: async (name) => (await listRepos()).find((r) => r.name === name)?.dir || null,
