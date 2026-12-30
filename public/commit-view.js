@@ -476,6 +476,9 @@ function renameReshaped(ids) {
         const before = subjectFor(g);
         const { emoji, emojiSuggestions, ...rest } = x;
         Object.assign(g, rest, { emojiSuggestions });
+        // the reasons were worked out again, so the "Check grouping" flag follows them. A commit you
+        // moved a file into yourself is your call, not a doubt to raise.
+        if (typeof rest.why === 'string') g.review = /weak links/.test(rest.why) && !(g.came && Object.keys(g.came).length);
         if (!g.emojiPicked) g.emoji = emoji;
         if (subjectFor(g) !== before) { renamed.add(g.id); changed = true; }
       }
@@ -544,7 +547,7 @@ function card(g, i) {
       </div>
       <span class="cm-head-tools">
         ${safePill(g)}
-        ${g.review ? `<span class="cm-badge is-review" title="staged isn't sure these files belong together">Check grouping</span>` : ''}
+        ${g.review ? `<span class="cm-badge is-review" title="${esc(doubtWhy(g))}">Check grouping</span>` : ''}
         ${g.edited != null ? `<button class="text-btn" data-reset="${esc(g.id)}" title="Go back to the suggested message">Reset</button>` : ''}
         <button class="icon-btn sm cm-more" data-more="${esc(g.id)}" aria-haspopup="menu" title="More" aria-label="More for this commit">${icon('MoreHorizontal', 15)}</button>
         <button class="${cs.groups.length > 1 ? 'btn-secondary' : 'btn-primary'} cm-add" data-commit="${esc(g.id)}" ${picked.length ? '' : 'disabled'} title="Commit this and put it in the cart">${icon('ShoppingCartAdd01', 15)}<span>Add to cart</span></button>
@@ -757,6 +760,35 @@ function undoDiscard() {
 }
 
 const groupById = (id) => cs.groups.find((g) => g.id === id);
+
+// Why a "Check grouping" badge is there, in plain words, from the reasons the grouping gave.
+const DOUBT = [
+  [/^you grouped these before/, 'you put them together before'],
+  [/^same name/, 'the files share a name'],
+  [/co-change/, 'they have changed together before'],
+  [/^imports /, 'one file loads another'],
+  [/^(uses|changes|removes|both (touch|add|drop)) /, 'they mention the same names in the code'],
+  [/^(one topic|share rare changed terms|related code|same kind of edit)/, 'the changes use similar words'],
+  [/^(one folder|same file|one file split up)/, 'they sit in the same place'],
+  [/^styles /, 'one styles the other'],
+  [/^tests for /, 'one tests the other'],
+  [/^(documents it|changelog entry)/, 'one describes the other'],
+  [/^(removed together|same clear-out|takes one mode out)/, 'they remove the same thing'],
+  [/^built and used together/, 'one is used by the other'],
+  [/^saved in the same sitting/, 'you saved them around the same time'],
+  [/^saved hours apart/, 'you saved them hours apart'],
+];
+function doubtWhy(g) {
+  const said = new Set();
+  for (const part of String(g.why || '').split('·').map((x) => x.trim())) {
+    const hit = DOUBT.find(([re]) => re.test(part));
+    if (hit) said.add(hit[1]);
+  }
+  const two = [...said].slice(0, 2);
+  const lead = "staged isn't sure these files belong together.";
+  if (!two.length) return `${lead} Nothing strong links them.`;
+  return `${lead} They were grouped because ${two.join(' and ')}, and that link is weak for at least one file.`;
+}
 
 async function commitGroup(g) {
   const picked = g.files.filter((p) => isOn(g, p));
