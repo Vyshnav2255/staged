@@ -88,7 +88,7 @@ export function receiptSpec(R) {
   const add = sum(R.items, 'add'), del = sum(R.items, 'del');
   const to = `${R.branch} → ${R.upstream}`, sha = (R.items[0]?.sha || '').slice(0, 7).toUpperCase();
   const rows = [
-    T(ctr(R.practice ? 'PRACTICE RECEIPT' : 'PUSH RECEIPT'), true),
+    T(ctr('PUSH RECEIPT'), true),
     GAP,
     T(dots('Receipt No.', no4(R.no))),
     T(dots('Date', day(R.at))),
@@ -108,13 +108,13 @@ export function receiptSpec(R) {
     { k: 'total', s: lr(' TOTAL LINES', lines(add, del) + ' ') },
     GAP,
     { k: 'side' },
-    ...foot(R.practice ? 'Practice run. Nothing was pushed.' : 'Thanks for shipping.', `${no4(R.no)} ${p2(at.getDate())}${p2(at.getMonth() + 1)} ${at.getFullYear()} ${p2(at.getHours())}${p2(at.getMinutes())} ${sha.slice(0, 4)} ${sha.slice(4)}`.trim()),
+    ...foot('Thanks for shipping.', `${no4(R.no)} ${p2(at.getDate())}${p2(at.getMonth() + 1)} ${at.getFullYear()} ${p2(at.getHours())}${p2(at.getMinutes())} ${sha.slice(0, 4)} ${sha.slice(4)}`.trim()),
   ];
   return {
     kind: 'receipt', lines: rows,
     stamp: ['Shipped', at.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })],
-    qr: R.link || (R.practice ? 'staged · practice receipt' : ''),
-    scan: R.link ? ['Scan to see', 'what changed'] : R.practice ? ['Your real receipts', 'link to the changes'] : [],
+    qr: R.link || '',
+    scan: R.link ? ['Scan to see', 'what changed'] : [],
     seed: `${no4(R.no)}${R.at}${R.items[0]?.sha || '0'}`,
     file: `staged-receipt-${R.name}-${at.toISOString().slice(0, 10)}`,
   };

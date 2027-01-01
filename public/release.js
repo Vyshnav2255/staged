@@ -21,13 +21,13 @@ function growIn(el) {
 const NOTES_LABEL = { feature: 'New', ui: 'Design', fix: 'Fixes', perf: 'Performance', refactor: 'Maintenance', other: 'Other' };
 
 // ---------- notes markdown ----------
-function notesMarkdown(title, commits, withRepo) {
+function notesMarkdown(title, commits) {
   let md = `## ${title}\n`;
   for (const t of TYPES) {
     const cs = commits.filter((c) => c.type === t);
     if (!cs.length) continue;
     md += `\n### ${NOTES_LABEL[t]}\n`;
-    for (const c of cs) md += `- ${c.text || c.subject}${withRepo ? ` (${c.repo})` : ''}\n`;
+    for (const c of cs) md += `- ${c.text || c.subject}\n`;
   }
   return md;
 }
@@ -52,7 +52,7 @@ export function openStory(name, commits, repo) {
     title: `The story of ${name}`, body, side: true, repo,
     actions: `<span class="mono muted" style="margin-right:auto">${esc(repo)} · last change ${dShort.format(new Date(last.t))}</span><button class="text-btn bordered" data-storycopy>${icon('Copy01', 14)}Copy as notes</button>`,
   });
-  m.el.querySelector('[data-storycopy]').onclick = () => copy(notesMarkdown(name, commits, false), 'Story copied');
+  m.el.querySelector('[data-storycopy]').onclick = () => copy(notesMarkdown(name, commits), 'Story copied');
 }
 
 // ---------- releases ----------
@@ -122,7 +122,7 @@ export function openRelease(repo, onDone, existing = '') {
   const unreleased = at >= 0 ? sections[at].commits : sections[0].name === 'Unreleased' ? sections[0].commits : [];
   const last = existing ? (sections[at + 1]?.name || '') : repo.tags[0]?.name || '';
   const version = existing || nextVersion(last, unreleased);
-  const notes = notesMarkdown(version, unreleased.slice(0, 300), false).replace(/^## .*\n/, '');
+  const notes = notesMarkdown(version, unreleased.slice(0, 300)).replace(/^## .*\n/, '');
   const m = modal({
     title: existing ? `Publish ${esc(existing)}` : 'New release',
     body: `<label class="field"><span>Version</span><input class="mono" data-ver value="${esc(version)}" spellcheck="false" ${existing ? 'readonly' : 'autofocus'}></label>
@@ -172,12 +172,12 @@ function changelogMarkdown(repo) {
   if (repo.tags.length) {
     for (const s of releaseSections(repo)) {
       if (!s.commits.length) continue;
-      md += `\n${notesMarkdown(s.date ? `${s.name} · ${dLong.format(new Date(s.date))}` : s.name, s.commits, false).replace(/^## /, '## ')}`;
+      md += `\n${notesMarkdown(s.date ? `${s.name} · ${dLong.format(new Date(s.date))}` : s.name, s.commits).replace(/^## /, '## ')}`;
     }
   } else {
     const months = new Map();
     for (const c of repo.commits.slice(0, 1500)) { const k = dMonth.format(new Date(c.t)); if (!months.has(k)) months.set(k, []); months.get(k).push(c); }
-    for (const [k, cs] of [...months].slice(0, 18)) md += `\n${notesMarkdown(k, cs, false)}`;
+    for (const [k, cs] of [...months].slice(0, 18)) md += `\n${notesMarkdown(k, cs)}`;
   }
   return md;
 }

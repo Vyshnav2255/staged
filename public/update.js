@@ -203,7 +203,7 @@ function curtain(cv, pel, onMeet) {
   const grain = g.createPattern(grainC, 'repeat');
   let W = 0, H = 0, F = 0, dpr = 1, raf = 0, last = 0, alive = true, hemZ = new Float32Array(0), hemB = new Float32Array(0);
   let im = null, d32 = null, TW = 0, pelW = 0; // the cloth's pixels, kept between frames: a fresh buffer for each curtain, each frame, is megabytes of garbage a second
-  const MAXR = 240, rowW = new Float32Array(MAXR); let ROWS = MAXR, skip = 0;
+  const MAXR = 240, rowW = new Float32Array(MAXR); let ROWS = MAXR;
   let colN = 0, colW = -1, colSeen = -1, colU = new Float32Array(0), colL = colU, colD = colU, colK = colU, colA = colU, colB = colU, colC = colU, colC2 = colU, colE = colU, colE2 = colU; // per-column terms, shared by rows of the same width
   let top = 0, vt = 0, bot = 0, vb = 0, target = 0; // spread of the cloth: 0 off stage, BUNCH drawn back, 1 shut
   let px = -1e4, py = 0, handX = -1e4, handY = 0, rawV = 0, flow = 0, push = 0, vpush = 0, lastPoke = 0; // a hand brushing the cloth

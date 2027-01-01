@@ -9,8 +9,3 @@ export function bar(parts, { label = '', cls = '' } = {}) {
   return `<div class="bar${cls ? ' ' + cls : ''}" role="img" aria-label="${esc(aria)}">${ps.map((p, k) =>
     `<i style="flex:${p.value};background-color:${p.color};z-index:${ps.length - k}"${p.title ? ` title="${esc(p.title)}"` : ''}></i>`).join('')}</div>`;
 }
-
-// One fill on an empty track, for progress that moves (an update downloading). The caller or CSS sets its width.
-export function fillBar({ cls = '', color = 'var(--logo-2)' } = {}) {
-  return `<div class="bar is-fill${cls ? ' ' + cls : ''}" aria-hidden="true"><i style="background-color:${color}"></i></div>`;
-}

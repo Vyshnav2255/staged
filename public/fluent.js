@@ -18,8 +18,5 @@ export function emo(e, cls = '') {
 /** Swap emoji inside already escaped HTML text (a commit subject, a plan line). */
 export const emojify = (html) => String(html ?? '').replace(ONE, (m) => (FILE[key(m)] ? emo(m) : m));
 
-/** True when the emoji has a Fluent picture. */
-export const hasFluent = (e) => !!FILE[key(e)];
-
 // Warm the cache for the common ones so the first card doesn't pop in.
 for (const e of ['✨', '🐛', '💄', '♻', '📝', '🔧', '⚡', '🔥', '🚀', '✅']) { const i = new Image(); i.src = `emoji/${FILE[e]}.svg`; }

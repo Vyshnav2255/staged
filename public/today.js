@@ -11,12 +11,9 @@ const DAY = 864e5;
 // Our springs (motion.js): cards glide, new ones rise, cleared ones fold away.
 const GLIDE = SPRING.smooth, RISE = SPRING.smooth;
 let host = null, ctx = null, data = null, loadedAt = 0, painted = {}, upTick = null;
-let shownCount = -1, clearIsNew = false, busy = false, again = false, dayPanel = null;
+let busy = false, again = false, dayPanel = null;
 // Each dirty repo's commit plan, from the same grouping rules the Commit screen uses.
 const plans = new Map();
-// Repos folded shut in Waiting on you, remembered between visits.
-const folded = new Set((() => { try { return JSON.parse(localStorage.getItem('staged.home.folded') || '[]'); } catch { return []; } })());
-const saveFolded = () => { try { localStorage.setItem('staged.home.folded', JSON.stringify([...folded])); } catch {} };
 
 export function mountHome(el, context) {
   host = el; ctx = context;
@@ -45,7 +42,7 @@ async function loadPlans() {
     plans.set(r.name, { key, loading: true });
     todo.push(api(`/api/changes?repo=${encodeURIComponent(r.name)}`).then((d) => {
       const g = d.groups || [];
-      plans.set(r.name, { key, groups: g.map((x) => ({ emoji: x.emoji || '', name: x.gitmoji || x.title || 'Changes', files: (x.files || []).length })) });
+      plans.set(r.name, { key, groups: g.map((x) => ({ name: x.gitmoji || x.title || 'Changes' })) });
     }, () => { plans.set(r.name, { key, failed: true }); }));
   }
   if (todo.length) { await Promise.all(todo); draw(); }
@@ -257,16 +254,11 @@ const SHELL = '<div class="hx"><div class="hx-main"><div class="hx-part" data-pa
 const part = (k) => host.querySelector(`.hx-part[data-part="${k}"]`);
 const keyed = (el, sel, attr) => new Map([...el.querySelectorAll(sel)].map((x) => [x.getAttribute(attr), x]));
 let week = null, weekAt = ''; // the statement card, and what it last knew
-let foldNext = null; // the repo whose fold was just toggled, so its block opens or closes in place
 
 function draw() {
   if (!host || host.hidden) return;
   if (busy) { again = true; return; }
   const a = activity();
-  const count = data && !data.error ? waitList().length : -1;
-  // The tick draws itself only when the last thing waiting was just cleared, not on every visit.
-  if (count === 0 && shownCount > 0) clearIsNew = true; else if (count !== 0) clearIsNew = false;
-  if (count >= 0) shownCount = count;
   const next = { act: activityPanel(a), wait: waiting(), run: runningNow() };
   headline();
   if (!host.querySelector('.hx')) { host.innerHTML = SHELL; painted = {}; }
@@ -312,25 +304,13 @@ async function paintWait(html, calm) {
   const el = part('wait');
   const before = keyed(el, '.hx-repo[data-repo]', 'data-repo');
   const keep = new Set([...html.matchAll(/class="hx-repo[^"]*" data-repo="([^"]*)"/g)].map((m) => m[1]));
-  const fold = foldNext; foldNext = null;
   if (!calm) {
     const gone = [...before].filter(([k]) => !keep.has(k)).map(([, b]) => b);
     if (gone.length && keep.size) { await Promise.all(gone.map(exitTo)); await Promise.all(gone.map(shut)); }
     else if (gone.length || !html) await Promise.all([...el.children].map(exitTo)); // the whole list is leaving
-    // closing a fold: the block shrinks first, its lines fading, then the summary takes their place
-    if (fold && before.get(fold) && keep.has(fold) && folded.has(fold)) {
-      const b = before.get(fold), body = [...b.children].slice(1);
-      body.forEach(exitTo);
-      const ic = b.querySelector('.hx-fold .ic');
-      ic?.animate([{ transform: 'rotate(90deg)' }, { transform: 'none' }], { duration: MS.quick, easing: EASE.quick, fill: 'forwards' });
-      const h0 = b.offsetHeight, hd = b.firstElementChild.offsetHeight;
-      b.style.overflow = 'hidden';
-      // a shut block is the header plus 12px above and below (see .hx-repo.is-shut)
-      await b.animate([{ height: h0 + 'px' }, { height: hd + 24 + 'px', paddingTop: '12px', paddingBottom: '12px' }], { duration: MS.smooth, easing: EASE.smooth, fill: 'forwards' }).finished.catch(() => {});
-    }
   }
   const order0 = [...before.keys()].filter((k) => keep.has(k));
-  const rects = new Map([...before].filter(([k]) => keep.has(k)).map(([k, b]) => [k, { top: b.getBoundingClientRect().top, h: b.offsetHeight, lines: !!b.querySelector('.hx-lines:not(.sk-lines)') }]));
+  const rects = new Map([...before].filter(([k]) => keep.has(k)).map(([k, b]) => [k, { top: b.getBoundingClientRect().top, h: b.offsetHeight }]));
   el.innerHTML = html; painted.wait = html;
   if (calm) return;
   const after = keyed(el, '.hx-repo[data-repo]', 'data-repo');
@@ -340,17 +320,9 @@ async function paintWait(html, calm) {
   for (const [k, b] of after) {
     const r = rects.get(k);
     if (!r) { if (before.size) animate(b, { opacity: [0, 1], y: [6, 0] }, RISE); continue; }
-    if (k === fold && !folded.has(k)) {
-      // opening a fold: the block grows to fit and its lines fade in under the header
-      b.querySelector('.hx-fold .ic')?.animate([{ transform: 'none' }, { transform: 'rotate(90deg)' }], { duration: MS.quick, easing: EASE.quick });
-      moves.push(resize(b, r.h)); fadeIn([...b.children].slice(1), 40);
-      continue;
-    }
-    if (k === fold) { b.querySelector('.hx-sum') && fadeIn([b.querySelector('.hx-sum')]); continue; }
     if (sameOrder) {
       // same order: grow or shrink in place (the blocks below follow in layout, no double move)
       moves.push(resize(b, r.h));
-      if (!r.lines && b.querySelector('.hx-lines')) fadeIn([b.querySelector('.hx-lines')], 60);
     } else {
       const dy = r.top - b.getBoundingClientRect().top;
       if (Math.abs(dy) > 0.5) animate(b, { y: [dy, 0] }, GLIDE);
@@ -358,46 +330,6 @@ async function paintWait(html, calm) {
   }
   if (!before.size && html) fadeIn([...el.children]);
   await Promise.all(moves.filter(Boolean));
-}
-
-// A fold opens and shuts in place, from wherever it is: a second click half-way turns it round at once
-// instead of waiting in line behind the first. Only this block is touched; the rest of the ledger follows
-// in layout. (A fold clicked while the ledger itself is being redrawn, or under reduced motion, goes through draw.)
-const folds = new WeakMap(); // block -> { anim, ghosts } while it moves
-function toggleFold(name) {
-  const el = host?.querySelector('.hx') && part('wait');
-  const find = (root) => [...root.querySelectorAll('.hx-repo[data-repo]')].find((x) => x.dataset.repo === name);
-  const b = el && find(el);
-  const html = b && !busy && !reducedMotion() ? waiting() : '';
-  const t = document.createElement('template'); t.innerHTML = html;
-  const nb = html && find(t.content);
-  if (!nb || !b.firstElementChild?.querySelector('.hx-fold')) { foldNext = name; return draw(); }
-  // read where the block is right now (half-way through a move counts), then let go of that move
-  const cs = getComputedStyle(b);
-  const from = { height: b.getBoundingClientRect().height + 'px', paddingTop: cs.paddingTop, paddingBottom: cs.paddingBottom };
-  const was = folds.get(b);
-  was?.anim.cancel(); was?.ghosts.forEach((g) => g.remove());
-  const shutNow = folded.has(name);
-  // The header stays (so the arrow turns by its own transition and keeps the focus); what's beside the arrow is renewed.
-  const h = b.firstElementChild, nh = nb.firstElementChild, btn = h.querySelector('.hx-fold'), nbtn = nh.querySelector('.hx-fold');
-  for (const a of ['aria-expanded', 'title']) btn.setAttribute(a, nbtn.getAttribute(a));
-  for (const x of [...h.childNodes]) if (x !== btn) x.remove();
-  nbtn.remove(); h.append(...nh.childNodes);
-  const oldBody = [...b.children].slice(1), newBody = [...nb.children].slice(1);
-  for (const x of oldBody) x.remove();
-  b.className = nb.className;
-  b.append(...newBody);
-  const cs1 = getComputedStyle(b);
-  const to = { height: b.offsetHeight + 'px', paddingTop: cs1.paddingTop, paddingBottom: cs1.paddingBottom };
-  // shutting: the lines stay while the block closes over them, fading; opening: they fade in as it grows
-  const ghosts = shutNow ? oldBody.filter((x) => !x.hidden) : [];
-  if (shutNow) { h.after(...ghosts); for (const g of ghosts) { g.style.pointerEvents = 'none'; g.setAttribute('aria-hidden', 'true'); exitTo(g); } const sum = h.querySelector('.hx-sum'); if (sum) fadeIn([sum]); }
-  else fadeIn(newBody, 40);
-  b.style.overflow = 'hidden';
-  const anim = b.animate([from, to], { duration: shutNow ? MS.close : MS.smooth, easing: shutNow ? EASE.close : EASE.smooth });
-  folds.set(b, { anim, ghosts });
-  anim.finished.then(() => { for (const g of ghosts) g.remove(); b.style.overflow = ''; folds.delete(b); }, () => {});
-  painted.wait = html;
 }
 
 // Running now: a command that stops fades out, a new one rises in, the rest stay put.
@@ -459,7 +391,6 @@ const mark = () => host?.querySelectorAll('.hm-c[data-day]').forEach((el) => el.
 function onClick(e) {
   let b;
   if (e.target.closest('[data-retry]')) { data = null; draw(); return load(); }
-  if ((b = e.target.closest('[data-fold]'))) { const n = b.dataset.fold; folded.has(n) ? folded.delete(n) : folded.add(n); saveFolded(); return toggleFold(n); }
   if ((b = e.target.closest('[data-day]'))) return openDay(+b.dataset.day);
   if ((b = e.target.closest('[data-commit]'))) return ctx.go(b.dataset.commit, 'commit');
   if ((b = e.target.closest('[data-pull]'))) return pull(b.dataset.pull, b);

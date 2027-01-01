@@ -3,7 +3,6 @@
 // server says where it is. Commands run in your login shell, so rbenv, nvm and friends are on PATH.
 import fs from 'node:fs';
 import path from 'node:path';
-import os from 'node:os';
 import { spawn, execFile, execFileSync } from 'node:child_process';
 import net from 'node:net';
 

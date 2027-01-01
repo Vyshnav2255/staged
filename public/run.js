@@ -3,7 +3,7 @@
 // panel from the Run button in the repo header, or from ⌘K.
 import { icon } from './icons.js';
 import { esc, modal, toast, api, ago as since, reducedMotion } from './ui.js';
-import { sfxApproved, sfxDrain, sfxClunk, warmHum, sfxError, sfxKey, sfxOpen, sfxCopy } from './sfx.js';
+import { sfxApproved, sfxClunk, warmHum, sfxError, sfxKey, sfxOpen, sfxCopy } from './sfx.js';
 import { leave, MS, EASE } from './motion.js';
 import { ART_NO_COMMANDS } from './empty-art.js';
 
@@ -94,7 +94,7 @@ export function openRun(repo) {
       <i class="rn-led" title="${PHASE[ph]}" aria-hidden="true"></i>
     </section>${log(c, j, on)}`;
   };
-  const row = (c, i) => {
+  const row = (c) => {
     const j = jobOf(c.id), ph = phaseOf(c, j), on = live(j);
     const st = !j ? '' : `<span class="rn-st">${ph === 'live' ? `<button class="rn-chip mono" data-rn-open="${esc(c.id)}" title="Open ${esc(j.url)}">${esc(host(j.url))}${icon('LinkSquare02', 11)}</button>` : `<span>${PHASE[ph]}${ph === 'failed' && j.code != null ? ` · exit ${esc(j.code)}` : ''}</span>`}
       ${on ? `<span class="mono" data-rn-up="${j.at}"></span>` : j.ended ? `<span class="rn-when">${since(j.ended)}</span>` : ''}</span>`;

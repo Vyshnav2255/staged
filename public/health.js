@@ -1,9 +1,8 @@
 // Page assets (was Repo weight) on a repo's Overview, and Media: a docked side panel with the heavy images and videos and a
 // Shrink button. Branches and stashes live on Tree.
 import { icon } from './icons.js';
-import { emojify } from './fluent.js';
 import { bar } from './bar.js';
-import { esc, ago, bytes, api, copy, toast, dShort, dLong, modal } from './ui.js';
+import { esc, bytes, api, copy, toast, modal } from './ui.js';
 import { sfxClunk, sfxSettle } from './sfx.js';
 import { ART_NO_WEIGHT } from './empty-art.js';
 
@@ -35,24 +34,17 @@ function use(repo) {
 // Overview: the Page assets card, with a line about heavy media that opens the Media panel.
 // The page's range (4w, 12w, 1y, All) sets how many weeks it weighs; the server stops at two years.
 const WEEKS = { '4w': 4, '12w': 12, '1y': 52, all: 104 };
-// Weigh the repo without showing a card (the stats timeline on Overview draws the weight itself).
-export function primeWeight(context) {
-  ctx = context;
-  const weeks = WEEKS[ctx.range] || 12;
-  if (weeks !== st.weeks) { st.weeks = weeks; if (st.repo === ctx.repo) { st.weight = null; st.reweigh = true; reweigh(); } }
-  use(ctx.repo);
-}
 // The card beside Codebase: what the repo is made of, its heaviest images and videos, and the way into Media.
 export function mountKinds(el, context) {
   kHost = el; bind(el);
-  ctx = { ...context, onWeight: ctx?.onWeight || context.onWeight };
+  ctx = { ...context };
   const weeks = WEEKS[ctx.range] || 12;
   if (weeks !== st.weeks) { st.weeks = weeks; if (st.repo === ctx.repo) { st.weight = null; st.reweigh = true; reweigh(); } }
   if (!use(ctx.repo)) draw();
 }
 function reweigh() {
   const repo = st.repo, weeks = st.weeks;
-  api(`/api/x/weight?repo=${encodeURIComponent(repo)}&weeks=${weeks}`).then((r) => { if (st.repo === repo && st.weeks === weeks) { st.weight = r.weeks; st.reweigh = false; draw(); ctx?.onWeight?.(); } }).catch(() => {});
+  api(`/api/x/weight?repo=${encodeURIComponent(repo)}&weeks=${weeks}`).then((r) => { if (st.repo === repo && st.weeks === weeks) { st.weight = r.weeks; st.reweigh = false; draw(); } }).catch(() => {});
 }
 
 // Media: docked on the right like Run, and it follows the repo you pick.
@@ -67,7 +59,6 @@ export function openMedia(repo, context) {
   draw();
   return m;
 }
-export const mediaOpen = () => !!media;
 
 async function load() {
   draw();
@@ -79,43 +70,13 @@ async function load() {
     api(`/api/x/weight?repo=${r}&weeks=${weeks}`), api(`/api/x/images?repo=${r}`),
   ]);
   if (st.repo !== ctx.repo) return;
-  if (st.weeks === weeks) { st.weight = w.status === 'fulfilled' ? w.value.weeks : []; st.reweigh = false; ctx?.onWeight?.(); } // else the newer range is already on its way
+  if (st.weeks === weeks) { st.weight = w.status === 'fulfilled' ? w.value.weeks : []; st.reweigh = false; } // else the newer range is already on its way
   st.images = im.status === 'fulfilled' ? im.value.images : [];
   st.error = [w, im].find((x) => x.status === 'rejected')?.reason?.message || '';
   draw();
 }
 
 const total = (w) => CATS.reduce((s, c) => s + (w[c] || 0), 0);
-
-// For the stats list on Overview: today's weight and the change over the range (null until weighed).
-export function weightSummary(repo) {
-  const weeks = st.repo === repo ? st.weight : null;
-  if (!weeks?.length) return null;
-  return { total: total(weeks[weeks.length - 1]), delta: total(weeks[weeks.length - 1]) - total(weeks[0]), weeks: weeks.length };
-}
-
-// For the stats timeline on Overview: the total of each weighed week with its date. The series only has the weeks
-// that had commits, so the caller places each point by its date (null until weighed).
-export function weightSeries(repo) {
-  const weeks = st.repo === repo ? st.weight : null;
-  if (!weeks?.length) return null;
-  return { v: weeks.map(total), t: weeks.map((w) => w.week) };
-}
-
-// Today's weight, the change over the range and the biggest jump. These sit on the Codebase card (#wstats).
-export function weightStats(repo) {
-  const weeks = st.repo === repo ? st.weight : null;
-  if (!weeks?.length) return '';
-  const now = weeks[weeks.length - 1], first = weeks[0];
-  const delta = total(now) - total(first);
-  let jump = null;
-  for (let i = 1; i < weeks.length; i++) { const d = total(weeks[i]) - total(weeks[i - 1]); if (!jump || d > jump.d) jump = { d, w: weeks[i] }; }
-  return `<div class="h-stats">
-      <div><div class="stat-label">Today</div><div class="stat-value">${bytes(total(now))}</div></div>
-      <div><div class="stat-label">Change over ${weeks.length} week${weeks.length === 1 ? '' : 's'}</div><div class="stat-value ${delta > 0 ? 'up-bad' : 'down-good'}">${delta >= 0 ? '+' : '−'}${bytes(Math.abs(delta))}</div></div>
-      ${jump && jump.d > 0 ? `<div class="h-jump"><div class="stat-label">Biggest jump</div><div>+${bytes(jump.d)} in the week of ${dShort.format(new Date(jump.w.week))}</div><div class="muted t-ellipsis" title="${esc(jump.w.subject)}">${esc(jump.w.subject)}</div></div>` : ''}
-    </div>`;
-}
 
 // What the repo is made of right now: one bar by kind with a legend, then the heaviest images and videos.
 function kindsCard() {
@@ -177,12 +138,9 @@ function listRows() {
   return out.sort((a, b) => b.bytes - a.bytes);
 }
 
-// Media: the heavy images and videos, weighed like a parcel. One number and a bar with a segment per file say
-// how heavy they are, count down while Shrink works, and keep the freed space as a hatched ghost afterwards.
-const MB = 1048576;
+// Media: the heavy images and videos, weighed like a parcel. One number says how heavy they are, and counts
+// down while Shrink works.
 const keyOf = (r) => r.was || r.path;
-const plural = (n, w, many) => `${n} ${n === 1 ? w : many || w + 's'}`;
-const big = (b) => { const [n, u] = bytes(b).split(' '); return `${n}<small>${u}</small>`; };
 const durs = new Map(); // video path -> seconds, null when unknown, 'wait' while asking
 function durOf(path) {
   if (!durs.has(path)) {
@@ -208,25 +166,6 @@ function guess(r) {
   const k = isVideo(r) ? 0.25 : /\.png$/.test(p) ? (KEEP_FORMAT.test(p) ? 0.5 : 0.08) : /\.jpe?g$/.test(p) ? (KEEP_FORMAT.test(p) ? 0.7 : 0.3) : /\.gif$/.test(p) ? 0.3 : 0.6;
   return r.bytes * k;
 }
-// The bar is one piece: what stays (solid), what Shrink already took off (light hatch, "saved") and what it
-// can still take off (dark hatch, "about"). Finished files count down from the guess to their real size.
-function parts(rows) {
-  let keep = 0, freed = 0, can = 0;
-  for (const r of rows) {
-    if (r.result && r.result.after != null) { const v = shown(keyOf(r)); keep += v; freed += r.result.before - v; }
-    else if (!blocker(r) && !r.result?.skipped) { const g = guess(r); keep += g; can += r.bytes - g; }
-    else keep += r.bytes;
-  }
-  return { keep, freed, can };
-}
-let barRows = [];
-
-function barHtml({ keep, freed, can }, total) {
-  const min = total * 0.04;
-  return `<i class="md-keep" style="flex-grow:${keep / MB}"></i>`
-    + `<i class="md-freed" style="flex-grow:${freed / MB}"${freed < total * 0.005 ? ' hidden' : ''}><b class="mono"${freed < min ? ' hidden' : ''}>−${bytes(freed)} saved</b></i>`
-    + `<i class="md-can" style="flex-grow:${can / MB}"${can < total * 0.005 ? ' hidden' : ''}><b class="mono"${can < min ? ' hidden' : ''}>about −${bytes(can)}</b></i>`;
-}
 
 // The scale at the top of Media: the images and videos sit on the plate as one parcel, and the display is an
 // LED dot matrix with the repo's weight right now (what is committed, less what Shrink took off and isn't
@@ -250,7 +189,6 @@ const GLYPH = {
   K: ['10001', '10010', '10100', '11000', '10100', '10010', '10001'],
   G: ['01110', '10001', '10000', '10111', '10001', '10001', '01111'],
 };
-const savedTxt = (b) => (b < 1024 ? '0 MB' : bytes(b));
 const LED_COLS = 62, LED_ROWS = 9, LED_P = 4.6;
 const ledText = (b) => b >= 1073741824 ? `${(b / 1073741824).toFixed(2)} GB` : b >= 1048576 ? `${(b / 1048576).toFixed(b >= 104857600 ? 0 : 1)} MB` : `${Math.max(0, Math.round(b / 1024))} KB`;
 function led(b) {
@@ -271,12 +209,7 @@ function led(b) {
   }
   return `<svg class="sc-dots" viewBox="0 0 ${LED_COLS * LED_P} ${LED_ROWS * LED_P}" width="${LED_COLS * LED_P}" height="${LED_ROWS * LED_P}" aria-hidden="true"><g class="sc-off">${dim}</g><g class="sc-on">${lit}</g><g class="sc-core">${core}</g></svg>`;
 }
-// What the repo weighs right now: the last committed week, less what Shrink saved and isn't committed yet.
-function repoNow(saved) {
-  const w = st.weight?.length ? total(st.weight[st.weight.length - 1]) : null;
-  return w == null ? null : Math.max(0, w - saved);
-}
-function scale({ total: was, now, state, side }) {
+function scale({ total: was, now, state }) {
   const age = performance.now() - (sh.springAt || -1e9);
   const spring = state === 'done' && age < 1900;
   const repo = now;
@@ -287,9 +220,6 @@ function scale({ total: was, now, state, side }) {
     <div class="sc-feet"><i></i><i></i></div>
   </div>`;
 }
-
-// Three figures under the scale, with a quiet line below: a tiny receipt instead of a sentence.
-function stats() { return ''; } // the figure strip and foot line were removed (user, 2026-11-26)
 
 function mediaBody() {
   const imgs = st.images;
@@ -307,29 +237,20 @@ function mediaBody() {
   const total = rows.reduce((a, r) => a + (isDone(r) ? r.result.before : r.bytes), 0);
   const now = rows.reduce((a, r) => a + (isDone(r) ? r.result.after : r.bytes), 0);
   tick('__now', now, total);
-  const links = done.reduce((a, r) => a + (r.result.links || 0), 0);
 
   let right, read;
   const was = shown('__now');
   if (busy) {
     right = `<span class="md-prog"><i class="md-dot"></i>${sh.setup ? 'Getting the image tools ready, one time' : `Shrinking ${sh.run.done + 1} of ${sh.run.total}`}</span>`;
-    read = scale({ total, now: was, state: 'busy' })
-      + stats([['Was', bytes(total)], ['Done', `${sh.run.done} of ${sh.run.total}`], ['Saved so far', `<span data-tick-saved>−${savedTxt(total - was)}</span>`, 'is-saved']],
-        `<span class="md-prog"><i class="md-dot"></i>${sh.setup ? 'Getting the image tools ready, one time' : `Shrinking ${sh.run.done + 1} of ${sh.run.total}`}</span>`);
+    read = scale({ total, now: was, state: 'busy' });
   } else if (done.length) {
     right = `<button class="btn-primary md-all" data-sh-commit>Review in Commit</button><button class="md-link" data-sh-undo>Undo</button>${ready.length ? `<button class="text-btn sh-btn" data-sh-all>Shrink ${ready.length} more</button>` : ''}`;
-    read = scale({ total, now: was, state: 'done' })
-      + stats([['Was', bytes(total)], [done.length === 1 ? 'File' : 'Files', String(done.length)], [`${Math.round((total - now) / total * 100)}% lighter`, `<span data-tick-saved>−${bytes(total - was)}</span>`, 'is-saved']],
-        links ? `${plural(links, 'link')} updated to the new files` : 'Same names, lighter files', '<span class="md-pend">Not committed</span>');
+    read = scale({ total, now: was, state: 'done' });
   } else {
     right = ready.length ? `<button class="btn-primary md-all" data-sh-all>${ready.length === 1 ? 'Shrink it' : `Shrink all ${ready.length}`}</button>`
       : small.length ? `<span class="md-done-note">${icon('Tick02', 14)}${small.length === rows.length ? `${small.length === 1 ? 'It’s' : 'They’re'} already about as small as ${small.length === 1 ? 'it gets' : 'they get'}` : 'Nothing left to shrink'}</span>` : '';
-    const can = parts(rows).can;
-    read = scale({ total, now: total, state: 'idle' })
-      + stats([[rows.length === 1 ? 'File' : 'Files', String(rows.length)], ['Heaviest', bytes(Math.max(...rows.map((r) => r.bytes)))], ['Can save about', can > total * 0.02 ? `−${bytes(can)}` : '—', 'is-can']],
-        `Heavier than ${rows.length === 1 ? 'it needs' : 'they need'} to be`);
+    read = scale({ total, now: total, state: 'idle' });
   }
-  barRows = rows;
 
   const rowHtml = (r) => {
     const res = r.result, d = isDone(r), key = keyOf(r), why = blocker(r);
@@ -383,7 +304,7 @@ async function shrink(paths) {
     sh.run.current = p; draw();
     try {
       const r = await api('/api/shrink/run', { repo, paths: [p], run: id });
-      sh.done.set(p, { ...r.results[0], links: r.results[0]?.newPath ? r.refs || 0 : 0 });
+      sh.done.set(p, { ...r.results[0] });
     } catch (e) { sh.done.set(p, { path: p, skipped: e.message }); }
     sh.run.done++;
   }
@@ -413,30 +334,6 @@ async function undo() {
   load();
 }
 
-// Shown on Tree, and only when there is something to look at: another branch, a stash, or bot branches.
-export function branchCard(s, hostName) {
-  if (!s) return '';
-  const local = s.branches.filter((b) => !b.remote).sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
-  const bots = s.branches.filter((b) => b.remote && b.bot).length;
-  const stale = (b) => !b.current && Date.now() - Date.parse(b.date) > 30 * 864e5;
-  if (local.length <= 1 && !s.stashes.length && !bots) return '';
-  return `<section class="h-card t-branches">
-    <div class="h-head"><h2>Branches and stashes</h2><span class="mono muted">${local.length} local${bots ? ` · ${bots} bot branches on ${esc(hostName || 'your remote')} hidden` : ''}</span></div>
-    <div class="br-list">${local.map((b) => `<div class="br-row">
-        <span class="br-name">${icon('GitBranch', 14)}${esc(b.name)}${b.current ? '<span class="chip">current</span>' : ''}${b.merged && !b.current ? '<span class="chip">merged</span>' : ''}${stale(b) ? '<span class="chip is-bad">stale</span>' : ''}</span>
-        <span class="muted t-ellipsis" title="${esc(b.subject)}">${emojify(esc(b.subject))}</span>
-        <span class="mono muted" title="${dLong.format(new Date(b.date))}">${ago(Date.parse(b.date))}</span>
-        <span>${!b.current && (b.merged || stale(b)) ? `<button class="text-btn" data-copycmd="git branch ${b.merged ? '-d' : '-D'} ${esc(b.name)}" title="Copy the command to delete it">${icon('Copy01', 13)}Delete command</button>` : ''}</span>
-      </div>`).join('')}</div>
-    ${s.stashes.length ? `<h3 class="h-sub">Stashes</h3><div class="br-list">${s.stashes.map((x) => `<div class="br-row">
-        <span class="br-name">${icon('Archive02', 14)}${esc(x.ref)}</span>
-        <span class="muted t-ellipsis">${emojify(esc(x.msg))}</span>
-        <span class="mono muted">${ago(Date.parse(x.date))}</span>
-        <span><button class="text-btn" data-copycmd="git stash show -p ${esc(x.ref)}">${icon('Copy01', 13)}Show command</button></span>
-      </div>`).join('')}</div>` : ''}
-  </section>`;
-}
-
 // Count a number to its new value: a finished file's size runs down from before to after, the saved total runs up.
 const TICK_MS = 700;
 const ease = (u) => 1 - Math.pow(1 - u, 3);
@@ -463,17 +360,14 @@ function runTicks() {
     for (const el of mHost?.querySelectorAll('[data-tick]') || []) {
       const k = el.dataset.tick;
       if (since(k) < TICK_MS) live = true;
-      if (el.dataset.fmt === 'big') el.innerHTML = big(shown(k)); else el.textContent = bytes(shown(k));
+      el.textContent = bytes(shown(k));
     }
-    // the scale follows the count: the display and the saved figure run down with it
+    // the scale follows the count: the display runs down with it
     for (const sc of mHost?.querySelectorAll('.sv-scale:not(.is-idle)[data-scale]') || []) {
-      const was = +sc.dataset.scale, now = shown('__now');
-      const r = now, l = sc.querySelector('.sc-led');
+      const r = shown('__now'), l = sc.querySelector('.sc-led');
       // the display is 558 dots: only redraw it when the figure it shows changes, not on every frame of the count
       const txt = r != null && l ? ledText(r) : null;
       if (txt != null && l.__txt !== txt) { l.innerHTML = led(r); l.__txt = txt; }
-      for (const sv of mHost.querySelectorAll('[data-tick-saved]')) sv.textContent = `−${savedTxt(was - now)}`;
-      for (const nv of mHost.querySelectorAll('[data-tick-now]')) nv.textContent = bytes(now);
     }
     if (live) tickRaf = requestAnimationFrame(step);
   };

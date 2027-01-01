@@ -125,10 +125,10 @@ function layout(commits) {
   commits.forEach((c, i) => {
     c.parents.forEach((p, pi) => {
       const j = index.has(p) ? index.get(p) : null;
-      edges.push({ from: i, fromLane: rows[i].L, lane: rows[i].parentLanes[pi], to: j, merge: pi > 0 });
+      edges.push({ from: i, fromLane: rows[i].L, lane: rows[i].parentLanes[pi], to: j });
     });
   });
-  return { rows, edges, width: maxW, index };
+  return { rows, edges, width: maxW };
 }
 
 const x = (lane) => PAD + lane * LANE;
@@ -146,9 +146,8 @@ let TOPS = [], HS = [], HT = 0;
 const y = (row) => TOPS[row] + HS[row] / 2 + 0.5;
 
 let edgeLen = 0;
-function edgePath(e, total) {
+function edgePath(e) {
   const x1 = x(e.fromLane), y1 = y(e.from), x2 = x(e.lane);
-  const endRow = e.to === null ? total : e.to;
   const yEnd = e.to === null ? HT : y(e.to);
   const xEnd = e.to === null ? x2 : x2;
   // len: never shorter than the path (a curve is at most its control polygon), so the line can draw
@@ -160,11 +159,10 @@ function edgePath(e, total) {
   const mid = (y1 + yb) / 2;
   let d = `M${x1},${y1} C${x1},${mid} ${x2},${mid} ${x2},${yb}`;
   if (yb < yEnd) d += ` L${xEnd},${yEnd}`;
-  void endRow;
   return d;
 }
 
-function refPills(refs, isHead) {
+function refPills(refs) {
   const out = [];
   // Fewer pills: origin/HEAD only repeats origin's main branch, and a remote branch sitting on the same
   // commit as its local twin says "in sync", which the local pill's tooltip now says instead.
@@ -180,7 +178,6 @@ function refPills(refs, isHead) {
     else if (r.includes('/')) out.push(`<span class="ref is-remote">${esc(r)}</span>`);
     else out.push(`<span class="ref"${tip(r)}>${icon('GitBranch', 12)}${esc(r)}</span>`);
   }
-  void isHead;
   return out.join('');
 }
 
@@ -216,7 +213,7 @@ function draw(animate) {
   edges.forEach((e, k) => {
     const color = LANE_COLORS[e.lane % LANE_COLORS.length];
     const fade = e.to === null ? ' stroke-dasharray="3 4"' : '';
-    const d = edgePath(e, total);
+    const d = edgePath(e);
     paths += `<path class="edge" data-e="${k}" data-from="${e.from}" data-to="${e.to ?? ''}" d="${d}" stroke="${color}"${fade} style="--d:${Math.min(e.from * 8, 320)}ms;--len:${edgeLen}"/>`;
   });
   let nodes = '';
@@ -257,14 +254,14 @@ function draw(animate) {
       const plain = new RegExp(`^\\W*(released?|version|v)?\\s*v?${ver.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\W*$`, 'i').test(c.subject);
       const rest = c.refs.filter((x) => x !== 'tag: ' + relAt[i]);
       return { i, sha: c.sha, cls: `t-row is-release ${hit ? 'is-hit' : q ? 'is-dim' : ''} ${c.sha === head ? 'is-headrow' : ''}`, body: `
-      <span class="t-subj t-rel"><span class="ref is-ver${i === firstRel ? ' is-latest' : ''}"${i === firstRel ? ' title="Latest release"' : ''}>v${esc(ver)}</span>${refPills(rest, c.sha === head)}${plain && !hit ? '' : `<span class="t-text">${emojify(hit ? markQ(c.subject, q) : esc(c.subject))}</span>`}<span class="t-rule"><span class="t-rel-n mono">${r.n ? `${r.n}${r.open ? '+' : ''} commit${r.n === 1 ? '' : 's'}` : 'Tagged on its own'}</span></span></span>
+      <span class="t-subj t-rel"><span class="ref is-ver${i === firstRel ? ' is-latest' : ''}"${i === firstRel ? ' title="Latest release"' : ''}>v${esc(ver)}</span>${refPills(rest)}${plain && !hit ? '' : `<span class="t-text">${emojify(hit ? markQ(c.subject, q) : esc(c.subject))}</span>`}<span class="t-rule"><span class="t-rel-n mono">${r.n ? `${r.n}${r.open ? '+' : ''} commit${r.n === 1 ? '' : 's'}` : 'Tagged on its own'}</span></span></span>
       ${oneAuthor ? '' : `<span class="t-author">${esc(c.author)}</span>`}
       <span class="t-when mono is-day" title="${dLong.format(new Date(c.date))}">${dayLabel(c.date)}</span>
       <span class="t-sha mono">${c.sha.slice(0, 7)}</span>
     ` };
     }
     return { i, sha: c.sha, cls: `t-row ${newDay && i ? 'day-start' : ''} ${hit ? 'is-hit' : q ? 'is-dim' : ''} ${c.sha === head ? 'is-headrow' : ''}`, body: `
-      <span class="t-subj">${refPills(c.refs, c.sha === head)}<span class="t-text">${emojify(hit ? markQ(c.subject, q) : esc(c.subject))}</span></span>
+      <span class="t-subj">${refPills(c.refs)}<span class="t-text">${emojify(hit ? markQ(c.subject, q) : esc(c.subject))}</span></span>
       ${oneAuthor ? '' : `<span class="t-author">${esc(c.author)}</span>`}
       <span class="t-when mono ${newDay ? 'is-day' : ''}" title="${dLong.format(new Date(c.date))}">${newDay ? dayLabel(c.date) : ''}</span>
       <span class="t-sha mono">${c.sha.slice(0, 7)}</span>
@@ -463,7 +460,6 @@ async function onClick(e) {
   { const j = e.target.closest('[data-qjump]'); if (j) return jump(Number(j.dataset.qjump)); }
   const cc = e.target.closest('[data-copycmd]'); if (cc) return copy(cc.dataset.copycmd, 'Command copied');
   let b;
-  if ((b = e.target.closest('[data-scope]'))) { st.all = b.dataset.scope === 'all'; st.open = null; return load(true, true); }
   if ((b = e.target.closest('[data-more]'))) { st.limit = Math.min(2000, st.limit + 500); return load(false, true); }
   if ((b = e.target.closest('[data-copysha]'))) return copy(b.dataset.copysha, 'Commit id copied');
   if ((b = e.target.closest('.t-row'))) {
