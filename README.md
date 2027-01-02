@@ -138,14 +138,18 @@ You need [Node 18+](https://nodejs.org) and git. Then run:
 npx staged-app
 ```
 
-That's the whole install. The package is [staged-app on npm](https://www.npmjs.com/package/staged-app), built and signed on GitHub Actions from this repo (npm provenance), so npm shows the exact commit it came from. staged asks how you want to run it:
+That's the whole install. It downloads [staged-app from npm](https://www.npmjs.com/package/staged-app) and starts it. The package is built and signed on GitHub Actions from this repo (npm provenance), so npm shows the exact commit it came from.
 
-- **Keep it running** (recommended): in the background and at every login. staged installs a lasting copy with `npm install --global staged-app` first. On a Mac it shows up as **staged** in System Settings › General › Login Items. On Linux it's a systemd user service, and on Windows it's in your Startup folder.
+staged asks how you want to run it:
+
+- **Keep it running** (recommended): in the background and at every login. staged installs a lasting copy with `npm install --global staged-app` first, which also gives you the `staged` command. On a Mac it shows up as **staged** in System Settings › General › Login Items. On Linux it's a systemd user service, and on Windows it's in your Startup folder.
 - **Just for now**: in that terminal window. Press `o` to open it, `r` to restart and `q` to quit.
 
-staged lives at http://localhost:4321. Run `staged` (or `npx staged-app`) again any time to open it, stop it or switch modes. To remove the background copy: `staged --uninstall`, then `npm uninstall --global staged-app`.
+Either way, staged opens at http://localhost:4321. Run `staged` (or `npx staged-app`) again any time to open it, stop it or switch to the terminal.
 
-**From source.** To read the code first, or to send a pull request:
+### Or run it from the code
+
+The code is public, so you can read it before you run it. Clone the latest release:
 
 ```sh
 git clone --branch v1.4.0 https://github.com/Vyshnav2255/staged.git
@@ -153,7 +157,30 @@ cd staged
 npm start
 ```
 
-A git clone updates itself from release tags. Use `npm run remove` to stop its background copy, and `npm run setup` once if you move its folder.
+Prefer a download? Get the source code of the [latest release](https://github.com/Vyshnav2255/staged/releases/latest), unzip it, open a terminal in that folder and run `npm start`.
+
+You get the same two choices. The one difference: **Keep it running** runs from that folder, so keep it. If you move it, run `npm run setup` there once.
+
+### Commands
+
+The first column uses `staged`, which needs the global install. Without it, type `npx staged-app` in place of `staged`.
+
+| To | With npx or a global install | From a clone |
+| --- | --- | --- |
+| Start it, or open it again | `staged` | `npm start` |
+| Keep it running, now and at every login | `staged --install` | `npm run setup` |
+| Run it just for now, without being asked | `staged --here` | `npm start -- --here` |
+| Use another port | `staged --here --port 5000` | `npm start -- --here --port 5000` |
+| Start without opening the browser | `staged --here --no-open` | `npm start -- --here --no-open` |
+| Choose the folders your repos are in | `staged ~/work ~/side-projects` | `npm start -- ~/work ~/side-projects` |
+| Stop the background copy | `staged --uninstall` | `npm run remove` |
+| Update | Global install: press **Update now**. npx: `npx staged-app@latest` | Press **Update now** in staged |
+| Uninstall | `staged --uninstall`, then `npm uninstall --global staged-app` | `npm run remove`, then delete the folder |
+| Print the suggested commits as JSON | `staged plan /path/to/repo --json` | `npm run plan -- /path/to/repo --json` |
+
+- `--port` and `--no-open` only work with **Just for now**, so use them with `--here`.
+- On Windows, a background copy you stop or uninstall keeps running until you sign out.
+- More on [updating](#updating) and on [commit plans](#commit-plans-for-scripts-and-agents).
 
 Use your browser's **Install app** (Chrome, Edge, Arc) or **File › Add to Dock** (Safari) to give it its own window and icon.
 
